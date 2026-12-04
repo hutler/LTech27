@@ -1,5 +1,5 @@
 #include "room_physics.h"
-#include "wiRenderer.h"
+#include "room_headless.h"
 #include "wiPhysics.h"
 #include "wiHelper.h"
 #include <windows.h>
@@ -7,19 +7,7 @@
 #include <cmath>
 #include <cstdio>
 
-static BOOL CALLBACK findWindow(HWND window, LPARAM result) {
-    DWORD process = 0;
-    GetWindowThreadProcessId(window, &process);
-    if (process == GetCurrentProcessId()) *reinterpret_cast<bool*>(result) = true;
-    return TRUE;
-}
-
-static bool headless() {
-    bool hasWindow = false;
-    return EnumWindows(findWindow, reinterpret_cast<LPARAM>(&hasWindow)) && !hasWindow &&
-        wi::graphics::GetDevice() == nullptr && !GetModuleHandleW(L"d3d12.dll") &&
-        !GetModuleHandleW(L"vulkan-1.dll");
-}
+using room::headless;
 
 void checkPickup(const room::RoomMap& map);
 void checkDoorSave(const room::RoomMap&, const std::filesystem::path&, bool load);

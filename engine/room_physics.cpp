@@ -33,33 +33,40 @@ PhysicsRoom::PhysicsRoom(const RoomMap& map) : closedDoor_(map.first("Door")) {
 
 namespace { constexpr float eyeHeight = 1.75f; }
 
-void PhysicsRoom::addWalker(XMFLOAT3 spawnEye) {
-    spawnFeet_ = spawnEye;
-    spawnFeet_.y -= eyeHeight;
-    walker_ = wi::ecs::CreateEntity();
-    auto& t = scene_.transforms.Create(walker_);
-    t.translation_local = spawnFeet_;
+wi::ecs::Entity PhysicsRoom::addWalker(XMFLOAT3 spawnEye) {
+    spawnEye.y -= eyeHeight;
+    const auto walker = wi::ecs::CreateEntity();
+    spawnFeet_.emplace(walker, spawnEye);
+    auto& t = scene_.transforms.Create(walker);
+    t.translation_local = spawnEye;
     t.UpdateTransform();
-    auto& body = scene_.rigidbodies.Create(walker_);
+    auto& body = scene_.rigidbodies.Create(walker);
     body.shape = RigidBodyPhysicsComponent::CAPSULE;
     body.capsule.radius = 0.30f;
     body.capsule.height = 0.63f; // Jolt cylinder half-height, total capsule height 1.86 m.
     body.mass = 75;
     body.SetCharacterPhysics();
     body.SetDisableDeactivation(true);
+    return walker;
 }
 
-void PhysicsRoom::walk(XMFLOAT3 direction) {
-    wi::physics::MoveCharacter(*scene_.rigidbodies.GetComponent(walker_), direction, 3.2f);
+void PhysicsRoom::removeWalker(wi::ecs::Entity walker) {
+    scene_.Entity_Remove(walker);
+    spawnFeet_.erase(walker);
 }
 
-XMFLOAT3 PhysicsRoom::walkerEye() {
-    auto& body = *scene_.rigidbodies.GetComponent(walker_);
-    auto feet = ticks_ ? wi::physics::GetPosition(body) : spawnFeet_;
-    if (feet.y < spawnFeet_.y - 5) {
-        wi::physics::SetPosition(body, spawnFeet_);
+void PhysicsRoom::walk(wi::ecs::Entity walker, XMFLOAT3 direction) {
+    wi::physics::MoveCharacter(*scene_.rigidbodies.GetComponent(walker), direction, 3.2f);
+}
+
+XMFLOAT3 PhysicsRoom::walkerEye(wi::ecs::Entity walker) {
+    auto& body = *scene_.rigidbodies.GetComponent(walker);
+    const auto spawnFeet = spawnFeet_.at(walker);
+    auto feet = ticks_ ? wi::physics::GetPosition(body) : spawnFeet;
+    if (feet.y < spawnFeet.y - 5) {
+        wi::physics::SetPosition(body, spawnFeet);
         wi::physics::SetLinearVelocity(body, {});
-        feet = spawnFeet_;
+        feet = spawnFeet;
     }
     return {feet.x, feet.y + eyeHeight, feet.z};
 }
@@ -76,12 +83,12 @@ bool PhysicsRoom::lookingAtDoor(XMFLOAT3 eye, XMFLOAT3 aim, float reach) const {
     return wi::physics::Intersects(scene_, wi::primitive::Ray(eye, aim, 0, reach)).entity == door_;
 }
 
-XMFLOAT3 PhysicsRoom::walkerVelocity() { return wi::physics::GetVelocity(*scene_.rigidbodies.GetComponent(walker_)); }
+XMFLOAT3 PhysicsRoom::walkerVelocity(wi::ecs::Entity walker) { return wi::physics::GetVelocity(*scene_.rigidbodies.GetComponent(walker)); }
 XMFLOAT3 PhysicsRoom::boxVelocity() { return wi::physics::GetVelocity(*scene_.rigidbodies.GetComponent(box_)); }
 
-void PhysicsRoom::restore(unsigned tick, unsigned doorStep, XMFLOAT3 eye, XMFLOAT3 velocity,
+void PhysicsRoom::restore(unsigned tick, unsigned doorStep, wi::ecs::Entity walker, XMFLOAT3 eye, XMFLOAT3 velocity,
                           XMFLOAT3 crate, DirectX::XMFLOAT4 rotation, XMFLOAT3 crateVelocity) {
-    auto* player = scene_.transforms.GetComponent(walker_);
+    auto* player = scene_.transforms.GetComponent(walker);
     player->translation_local = {eye.x, eye.y - eyeHeight, eye.z};
     player->SetDirty();
     player->UpdateTransform();
@@ -99,7 +106,7 @@ void PhysicsRoom::restore(unsigned tick, unsigned doorStep, XMFLOAT3 eye, XMFLOA
         ~Registration() { wi::physics::SetSimulationEnabled(wasSimulating); }
     } registration;
     updatePhysics();
-    wi::physics::SetLinearVelocity(*scene_.rigidbodies.GetComponent(walker_), velocity);
+    wi::physics::SetLinearVelocity(*scene_.rigidbodies.GetComponent(walker), velocity);
     wi::physics::SetLinearVelocity(*scene_.rigidbodies.GetComponent(box_), crateVelocity);
     ticks_ = tick;
 }

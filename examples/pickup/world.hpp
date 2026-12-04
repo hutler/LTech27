@@ -42,6 +42,8 @@ class World {
 public:
     explicit World(std::map<PlayerId, Player> players) : players_(std::move(players)) {}
     EntityId spawn(PickupItem item);
+    void addPlayer(PlayerId id, Position position) { players_.try_emplace(id, Player{position}); }
+    void removePlayer(PlayerId id) { players_.erase(id); }
     TakeResult take(PlayerId player, EntityId target, std::optional<EntityId> focused = std::nullopt);
     void move(PlayerId player, Position position) { players_.at(player).position = position; }
     bool available(EntityId id) const { return items_.count(id) != 0; }

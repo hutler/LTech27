@@ -12,9 +12,8 @@ pickup::Position position(XMFLOAT3 p) { return {p.x, p.y, p.z}; }
 RoomHost::RoomHost(const RoomMap& map, const RoomSave* saved)
     : physics_(map), world_({{localPlayer, {position(map.first("SpawnPoint").position)}}}),
       server_(world_), doorGuid_(map.first("Door").guid), boxGuid_(map.first("DynamicBox").guid),
-      eye_(map.first("SpawnPoint").position) {
-    physics_.addWalker(eye_);
-    XMStoreFloat3(&aim_, XMVector3Rotate(XMVectorSet(0,0,1,0), XMLoadFloat4(&map.first("SpawnPoint").rotation)));
+      spawn_(map.first("SpawnPoint")) {
+    addPlayer(localPlayer);
     for (const auto& p : map.objects) {
         if (p.type == "PickupItem") {
             const auto id = world_.spawn({pickup::ItemKind::Battery, position(p.position)});
@@ -26,34 +25,79 @@ RoomHost::RoomHost(const RoomMap& map, const RoomSave* saved)
         for (const auto& binding : pickups_)
             if (!saved->available.at(binding.placement.guid)) removed.push_back(binding.id);
         world_.restore(localPlayer, saved->inventory, saved->worldRevision, removed);
-        eye_ = saved->eye;
-        aim_ = saved->aim;
-        world_.move(localPlayer, position(eye_));
+        auto& walker = walkers_.at(localPlayer);
+        walker.eye = saved->eye;
+        walker.aim = saved->aim;
+        world_.move(localPlayer, position(walker.eye));
         doorActivated_ = saved->doorActivated;
         doorStep_ = saved->doorStep;
-        physics_.restore(saved->tick, doorStep_, eye_, saved->playerVelocity, saved->box, saved->boxRotation, saved->boxVelocity);
+        physics_.restore(saved->tick, doorStep_, walker.entity, walker.eye, saved->playerVelocity, saved->box, saved->boxRotation, saved->boxVelocity);
     }
 }
 
-void RoomHost::step(WalkInput input) {
-    if (!std::isfinite(input.yaw) || !std::isfinite(input.pitch) ||
-        !std::isfinite(input.forward) || !std::isfinite(input.right)) input = {};
-    const float pitch = std::clamp(input.pitch, -1.50f, 1.50f);
-    const float s = std::sin(input.yaw), c = std::cos(input.yaw);
-    aim_ = {s * std::cos(pitch), std::sin(pitch), c * std::cos(pitch)};
-    const float forward = std::clamp(input.forward, -1.0f, 1.0f);
-    const float right = std::clamp(input.right, -1.0f, 1.0f);
-    const float norm = std::max(1.0f, std::hypot(forward, right));
-    physics_.walk({(s*forward + c*right)/norm, 0, (c*forward - s*right)/norm});
-    if (doorActivated_ && doorStep_ < doorTravelTicks) ++doorStep_;
-    physics_.step(doorStep_);
-    eye_ = physics_.walkerEye();
-    world_.move(localPlayer, position(eye_));
+void RoomHost::addPlayer(pickup::PlayerId player) {
+    auto existing = walkers_.find(player);
+    if (existing != walkers_.end()) {
+        auto& walker = existing->second;
+        if (!walker.entity) walker.entity = physics_.addWalker(walker.eye);
+        return;
+    }
+    auto spawn = spawn_.position;
+    spawn.x -= float((player-1) % 4) * 0.8f;
+    spawn.z += float((player-1) / 4) * 0.8f;
+    XMFLOAT3 look;
+    XMStoreFloat3(&look, XMVector3Rotate(XMVectorSet(0,0,1,0), XMLoadFloat4(&spawn_.rotation)));
+    walkers_.emplace(player, Walker{physics_.addWalker(spawn), spawn, look,
+        {0,0,std::atan2(look.x,look.z),std::asin(std::clamp(look.y,-1.f,1.f))}});
+    world_.addPlayer(player, position(spawn));
 }
 
-pickup::EntityId RoomHost::focus() const {
+void RoomHost::suspendPlayer(pickup::PlayerId player) {
+    auto& w = walkers_.at(player);
+    if (w.entity) physics_.removeWalker(w.entity);
+    w.entity = wi::ecs::INVALID_ENTITY;
+    w.input.forward = w.input.right = 0;
+}
+
+void RoomHost::removePlayer(pickup::PlayerId player) {
+    suspendPlayer(player);
+    walkers_.erase(player);
+    world_.removePlayer(player);
+}
+
+void RoomHost::setInput(pickup::PlayerId player, WalkInput input) {
+    if (!std::isfinite(input.yaw) || !std::isfinite(input.pitch) ||
+        !std::isfinite(input.forward) || !std::isfinite(input.right)) input = {};
+    walkers_.at(player).input = input;
+}
+
+void RoomHost::simulate() {
+    for (auto& [id, walker] : walkers_) {
+        if (!walker.entity) continue;
+        const auto input = walker.input;
+        const float pitch = std::clamp(input.pitch, -1.50f, 1.50f);
+        const float s = std::sin(input.yaw), c = std::cos(input.yaw);
+        walker.aim = {s * std::cos(pitch), std::sin(pitch), c * std::cos(pitch)};
+        const float forward = std::clamp(input.forward, -1.0f, 1.0f);
+        const float right = std::clamp(input.right, -1.0f, 1.0f);
+        const float norm = std::max(1.0f, std::hypot(forward, right));
+        physics_.walk(walker.entity,{(s*forward + c*right)/norm, 0, (c*forward - s*right)/norm});
+    }
+    if (doorActivated_ && doorStep_ < doorTravelTicks) ++doorStep_;
+    physics_.step(doorStep_);
+    for (auto& [id, walker] : walkers_) {
+        if (!walker.entity) continue;
+        walker.eye = physics_.walkerEye(walker.entity);
+        world_.move(id, position(walker.eye));
+    }
+}
+
+void RoomHost::step(WalkInput input) { setInput(localPlayer,input); simulate(); }
+
+pickup::EntityId RoomHost::focus(pickup::PlayerId player) const {
     if (physics_.ticks() == 0) return 0; // the first step registers the solid bodies
     pickup::EntityId target = 0;
+    const auto eye_ = eye(player), aim_ = aim(player);
     float nearest = physics_.solidDistance(eye_, aim_, pickup::pickupReach);
     for (const auto& binding : pickups_) {
         const auto& p = binding.placement;
@@ -70,15 +114,15 @@ pickup::EntityId RoomHost::focus() const {
     return target;
 }
 
-pickup::OpenConnection RoomHost::join() { return server_.connect(localPlayer); }
+pickup::OpenConnection RoomHost::join(pickup::PlayerId player) { addPlayer(player); return server_.connect(player); }
 
-bool RoomHost::doorInReach() const {
-    return physics_.ticks() && !doorActivated_ && !focus() && physics_.lookingAtDoor(eye_, aim_, pickup::pickupReach);
+bool RoomHost::doorInReach(pickup::PlayerId player) const {
+    return physics_.ticks() && !doorActivated_ && !focus(player) && physics_.lookingAtDoor(eye(player), aim(player), pickup::pickupReach);
 }
 
 bool RoomHost::openDoor(pickup::ConnectionId peer) {
     const auto player = server_.playerFor(peer);
-    if (!player || !world_.inventory(*player).count(pickup::ItemKind::Battery) || !doorInReach()) return false;
+    if (!player || !world_.inventory(*player).count(pickup::ItemKind::Battery) || !doorInReach(*player)) return false;
     doorActivated_ = true;
     return true;
 }
@@ -88,7 +132,7 @@ RoomSave RoomHost::captureSave() {
     RoomSave s;
     s.doorGuid = doorGuid_; s.boxGuid = boxGuid_;
     s.tick = ticks(); s.doorStep = doorStep_; s.doorActivated = doorActivated_;
-    s.eye = eye_; s.aim = aim_; s.playerVelocity = physics_.walkerVelocity();
+    s.eye = eye(); s.aim = aim(); s.playerVelocity = physics_.walkerVelocity(walkers_.at(localPlayer).entity);
     const auto pose = physics_.pose();
     s.box = pose.box; s.boxRotation = pose.boxRotation; s.boxVelocity = physics_.boxVelocity();
     s.inventory = world_.inventory(localPlayer);
@@ -98,6 +142,6 @@ RoomSave RoomHost::captureSave() {
 }
 
 pickup::Dispatch RoomHost::use(pickup::ConnectionId peer, pickup::PickupRequest request) {
-    return server_.handle(peer, request, focus());
+    return server_.handle(peer, request, focus(server_.playerFor(peer).value()));
 }
 }

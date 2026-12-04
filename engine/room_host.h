@@ -13,23 +13,29 @@ struct PickupBinding {
     Placement placement;
 };
 
-// One local session. The renderer and the headless host use the same command handler.
+// The local session uses player 1. LAN peers share the same world and fixed step.
 class RoomHost {
 public:
     explicit RoomHost(const RoomMap& map, const RoomSave* saved = nullptr);
     void step(WalkInput input);
-    pickup::EntityId focus() const;
-    bool doorInReach() const;
+    void setInput(pickup::PlayerId player, WalkInput input);
+    void simulate();
+    pickup::EntityId focus(pickup::PlayerId player = 1) const;
+    bool doorInReach(pickup::PlayerId player = 1) const;
     bool openDoor(pickup::ConnectionId peer);
     unsigned doorStep() const { return doorStep_; }
     bool doorActivated() const { return doorActivated_; }
     RoomSave captureSave();
-    pickup::OpenConnection join();
+    pickup::OpenConnection join(pickup::PlayerId player = 1);
+    void disconnect(pickup::ConnectionId peer) { server_.disconnect(peer); }
+    void suspendPlayer(pickup::PlayerId player);
+    void removePlayer(pickup::PlayerId player);
+    const auto& inventory(pickup::PlayerId player) const { return world_.inventory(player); }
     pickup::Dispatch use(pickup::ConnectionId peer, pickup::PickupRequest request);
     pickup::WorldView snapshot() const { return world_.view(); }
     const auto& pickups() const { return pickups_; }
-    DirectX::XMFLOAT3 eye() const { return eye_; }
-    DirectX::XMFLOAT3 aim() const { return aim_; }
+    DirectX::XMFLOAT3 eye(pickup::PlayerId p = 1) const { return walkers_.at(p).eye; }
+    DirectX::XMFLOAT3 aim(pickup::PlayerId p = 1) const { return walkers_.at(p).aim; }
     unsigned ticks() const { return physics_.ticks(); }
     Pose pose() { return physics_.pose(); }
     bool rayHitsDoor(float x) const { return physics_.rayHitsDoor(x); }
@@ -42,6 +48,13 @@ private:
     std::string doorGuid_, boxGuid_;
     unsigned doorStep_ = 0;
     bool doorActivated_ = false;
-    DirectX::XMFLOAT3 eye_, aim_{};
+    struct Walker {
+        wi::ecs::Entity entity;
+        DirectX::XMFLOAT3 eye, aim;
+        WalkInput input;
+    };
+    Placement spawn_;
+    std::map<pickup::PlayerId, Walker> walkers_;
+    void addPlayer(pickup::PlayerId player);
 };
 }

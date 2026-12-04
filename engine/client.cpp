@@ -1,6 +1,9 @@
 #include "WickedEngine.h"
 #include "room_host.h"
 #include "room_hud.h"
+#include "lan.h"
+#include "check_lan.h"
+#include <shellapi.h>
 #include "client.hpp"
 #include <algorithm>
 #include <array>
@@ -20,6 +23,13 @@ public:
     std::unique_ptr<Scene> visualScene;
     wi::RenderPath3D path;
     std::unique_ptr<room::RoomHost> host;
+    std::string endpoint;
+    std::unique_ptr<lan::Client> network;
+    std::map<unsigned,wi::ecs::Entity> avatars;
+    std::unique_ptr<LanPlaythrough> lanTest;
+    unsigned networkEffects=0;
+    unsigned shownTick = 0;
+    std::string shownEpoch;
     std::unique_ptr<pickup::Client> replica;
     pickup::ConnectionId peer = 0;
     pickup::EntityId focused = 0;
@@ -156,13 +166,25 @@ public:
         wi::initializer::WaitForInitializationsToFinish();
         wi::physics::SetFrameRate(room::tickRate);
         wi::physics::SetInterpolationEnabled(false);
-        loadRoom();
+        if (endpoint.empty()) loadRoom();
+        else {
+            alwaysactive=true;
+            network=std::make_unique<lan::Client>(endpoint,lanTest!=nullptr);
+            visualScene=std::make_unique<Scene>();
+            room::readScene(*visualScene,directory/"maps/test-room.wiscene");
+            placements=room::inspectScene(*visualScene);
+            path.scene=visualScene.get();
+            const auto& crate=placements.map.first("DynamicBox");
+            const auto& gate=placements.map.first("Door");
+            box=placements.entities.at(crate.guid); boxScale=crate.half;
+            door=placements.entities.at(gate.guid); doorScale=gate.half;
+        }
 
         path.init(canvas);
         path.Load();
         hud.load(path, directory / "audio/battery.wav");
-        path.camera->Eye = host->eye();
-        path.camera->At = host->aim();
+        path.camera->Eye = host ? host->eye() : placements.map.first("SpawnPoint").position;
+        path.camera->At = host ? host->aim() : XMFLOAT3{0,0,1};
         path.camera->Up = {0,1,0};
         path.camera->UpdateCamera();
         ActivatePath(&path);
@@ -172,6 +194,15 @@ public:
         if (code >= keys.size()) return;
         if (down && !keys[code] && !repeat) {
             if (code == VK_SPACE) paused = !paused;
+            if (network) {
+                if (code==VK_F9) { network->reconnect(); shownTick=0; hud.stopPickup(); }
+                if (code=='E' && !paused && network->frame()) {
+                    const auto& f=*network->frame();
+                    network->interact(f.doorFocused ? "door" : f.focus);
+                }
+                keys[code]=down;
+                return;
+            }
             if (code == VK_F5) fileAction = FileAction::Save;
             if (code == VK_F8) fileAction = FileAction::LoadCheckpoint;
             if (code == VK_F9) fileAction = FileAction::LoadQuick;
@@ -283,7 +314,73 @@ public:
             middlePose = std::abs(host->pose().door.x - 1.2f) < 0.03f;
     }
 
+    void setPose(wi::ecs::Entity id, XMFLOAT3 scale, XMFLOAT3 pos, XMFLOAT4 rotation) {
+        auto* t = path.scene->transforms.GetComponent(id);
+        const auto world = XMMatrixAffineTransformation(XMLoadFloat3(&scale), XMVectorZero(),
+            XMLoadFloat4(&rotation), XMLoadFloat3(&pos));
+        const auto parent = path.scene->ComputeParentMatrixRecursive(id);
+        t->ClearTransform();
+        t->MatrixTransform(world * XMMatrixInverse(nullptr, parent));
+    }
+
+    void updateNetwork(float dt) {
+        captureMouse(!lanTest && !paused && GetForegroundWindow()==window && !IsIconic(window));
+        if (lanTest && lanTest->waiting()) { wi::Application::Update(dt); return; }
+        if (!paused) {
+            const auto delta=wi::input::GetMouseState().delta_position;
+            yaw+=1.8f*dt*(keys[VK_RIGHT]-keys[VK_LEFT]) + (captured ? delta.x*0.0025f : 0);
+            pitch=std::clamp(pitch+1.8f*dt*(keys[VK_UP]-keys[VK_DOWN])-(captured ? delta.y*0.0025f : 0),-1.5f,1.5f);
+        }
+        room::WalkInput walk{paused ? 0.f : float(keys['W']-keys['S']),paused ? 0.f : float(keys['D']-keys['A']),yaw,pitch};
+        if (lanTest) walk=lanTest->drive(*network,placements.map);
+        network->update(walk);
+        const auto* f=network->frame();
+        if (!f) {
+            hud.update(canvas,0,false,false,true,L"Подключение к серверу…");
+            wi::Application::Update(dt);
+            return;
+        }
+        if (!shownTick || shownEpoch!=network->epoch()) {
+            yaw=std::atan2(f->aim.x,f->aim.z); pitch=std::asin(std::clamp(f->aim.y,-1.f,1.f));
+            shownEpoch=network->epoch(); shownTick=0;
+        }
+        if (shownTick!=f->tick) {
+            shownTick=f->tick;
+            setPose(box,boxScale,f->pose.box,f->pose.boxRotation);
+            setPose(door,doorScale,f->pose.door,f->pose.doorRotation);
+            for (const auto& p:placements.map.objects) if (p.type=="PickupItem") {
+                const auto entity=placements.entities.at(p.guid);
+                for (size_t i=0;i<path.scene->objects.GetCount();++i) {
+                    const auto child=path.scene->objects.GetEntity(i);
+                    if (child==entity || path.scene->Entity_IsDescendant(child,entity))
+                        path.scene->objects[i].SetRenderable(f->available.count(p.guid)!=0);
+                }
+            }
+            for (auto [id,avatar]:avatars) path.scene->objects.GetComponent(avatar)->SetRenderable(false);
+            for (auto [id,pos]:f->players) if (id!=f->player) {
+                auto& avatar=avatars[id];
+                if (!avatar) {
+                    avatar=path.scene->Entity_CreateCube("LAN player");
+                    path.scene->materials.GetComponent(avatar)->SetBaseColor({0.91f,0.42f,0.12f,1});
+                }
+                pos.y-=0.82f;
+                setPose(avatar,{0.28f,0.9f,0.28f},pos,{0,0,0,1});
+                path.scene->objects.GetComponent(avatar)->SetRenderable(true);
+            }
+        }
+        path.camera->Eye=f->eye;
+        path.camera->At=lanTest ? f->aim : XMFLOAT3{std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
+        path.camera->UpdateCamera();
+        for (auto pos:network->takeSounds()) { ++networkEffects; hud.playPickup(pos,f->eye,path.camera->At); }
+        hud.update(canvas,f->batteries,!f->focus.empty(),f->doorFocused,paused,L"LAN    E — использовать    F9 — переподключиться");
+        wi::Application::Update(dt);
+        if (lanTest && lanTest->presented(*f,path.scene->transforms.GetComponent(door)->GetPosition().x,
+            path.scene->objects.GetComponent(placements.entities.at(placements.map.first("PickupItem").guid))->IsRenderable(),
+            networkEffects,hud.inventoryText())) PostQuitMessage(0);
+    }
+
     void Update(float dt) override {
+        if (network) { updateNetwork(dt); return; }
         // Retain the buffer drawn this frame. Present advances the swap chain before readback.
         if (verifyHz) verifyBackBuffer = graphicsDevice->GetBackBuffer(&swapChain);
         restoredFrame = false;
@@ -306,14 +403,6 @@ public:
         handleFileAction();
         if (host->ticks()) {
             auto pose = host->pose();
-            auto setPose = [&](wi::ecs::Entity id, XMFLOAT3 scale, XMFLOAT3 pos, XMFLOAT4 rotation) {
-                auto* t = path.scene->transforms.GetComponent(id);
-                const auto world = XMMatrixAffineTransformation(XMLoadFloat3(&scale), XMVectorZero(),
-                    XMLoadFloat4(&rotation), XMLoadFloat3(&pos));
-                const auto parent = path.scene->ComputeParentMatrixRecursive(id);
-                t->ClearTransform();
-                t->MatrixTransform(world * XMMatrixInverse(nullptr, parent));
-            };
             setPose(box, boxScale, pose.box, pose.boxRotation);
             setPose(door, doorScale, pose.door, pose.doorRotation);
         }
@@ -412,10 +501,19 @@ static LRESULT CALLBACK windowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     auto app = std::make_unique<Client>();
-    std::wstring_view flags(args);
-    if (flags == L"--verify30") app->verifyHz = 30;
-    if (flags == L"--verify60") app->verifyHz = 60;
-    if (flags == L"--verify144") app->verifyHz = 144;
+    int argc=0;
+    auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    if (!argv) return 2;
+    const std::wstring_view mode=argc>1 ? argv[1] : L"";
+    if (mode==L"--connect" && argc==3) app->endpoint=fs::path(argv[2]).string();
+    else if (mode==L"--verify-lan" && argc==5) {
+        app->endpoint=fs::path(argv[2]).string();
+        app->lanTest=std::make_unique<LanPlaythrough>(fs::path(argv[3]).string(),fs::path(argv[4]));
+    } else if (mode==L"--verify30") app->verifyHz=30;
+    else if (mode==L"--verify60") app->verifyHz=60;
+    else if (mode==L"--verify144") app->verifyHz=144;
+    else if (argc>1) { LocalFree(argv); return 2; }
+    LocalFree(argv);
     wchar_t exe[32768];
     const DWORD length = GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe));
     if (!length || length == ARRAYSIZE(exe)) return 1;
@@ -434,7 +532,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     if (!window) return 1;
     app->SetWindow(window);
     SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app.get()));
-    ShowWindow(window, app->verifyHz ? SW_SHOWNOACTIVATE : show);
+    ShowWindow(window, app->verifyHz || app->lanTest ? SW_SHOWNOACTIVATE : show);
     MSG message{};
     // Closing a verification window early leaves the run incomplete.
     int result = app->verifyHz ? 1 : 0;

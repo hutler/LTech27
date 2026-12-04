@@ -16,15 +16,16 @@ struct Pose {
 class PhysicsRoom {
 public:
     explicit PhysicsRoom(const RoomMap& map);
-    void addWalker(DirectX::XMFLOAT3 spawnEye);
-    void walk(DirectX::XMFLOAT3 direction);
-    DirectX::XMFLOAT3 walkerEye();
+    wi::ecs::Entity addWalker(DirectX::XMFLOAT3 spawnEye);
+    void removeWalker(wi::ecs::Entity walker);
+    void walk(wi::ecs::Entity walker, DirectX::XMFLOAT3 direction);
+    DirectX::XMFLOAT3 walkerEye(wi::ecs::Entity walker);
     float solidDistance(DirectX::XMFLOAT3 eye, DirectX::XMFLOAT3 direction, float maximum) const;
     void step(unsigned doorStep);
     bool lookingAtDoor(DirectX::XMFLOAT3 eye, DirectX::XMFLOAT3 aim, float reach) const;
-    DirectX::XMFLOAT3 walkerVelocity();
+    DirectX::XMFLOAT3 walkerVelocity(wi::ecs::Entity walker);
     DirectX::XMFLOAT3 boxVelocity();
-    void restore(unsigned tick, unsigned doorStep, DirectX::XMFLOAT3 eye, DirectX::XMFLOAT3 velocity,
+    void restore(unsigned tick, unsigned doorStep, wi::ecs::Entity walker, DirectX::XMFLOAT3 eye, DirectX::XMFLOAT3 velocity,
         DirectX::XMFLOAT3 crate, DirectX::XMFLOAT4 rotation, DirectX::XMFLOAT3 crateVelocity);
     Pose pose();
     bool rayHitsDoor(float x) const;
@@ -35,8 +36,7 @@ private:
     void updatePhysics();
     wi::scene::Scene scene_;
     wi::ecs::Entity box_, door_;
-    wi::ecs::Entity walker_ = wi::ecs::INVALID_ENTITY;
-    DirectX::XMFLOAT3 spawnFeet_{};
+    std::map<wi::ecs::Entity, DirectX::XMFLOAT3> spawnFeet_;
     Placement closedDoor_;
     std::vector<Placement> pickups_;
     unsigned ticks_ = 0;
