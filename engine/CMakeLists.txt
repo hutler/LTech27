@@ -1,0 +1,86 @@
+cmake_minimum_required(VERSION 3.26)
+project(LTechWicked LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(WICKED_EDITOR ON)
+set(WICKED_TESTS OFF)
+set(WICKED_IMGUI_EXAMPLE OFF)
+set(WICKED_WINDOWS_TEMPLATE OFF)
+set(donor "${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine")
+add_subdirectory("${donor}" wicked EXCLUDE_FROM_ALL)
+add_custom_target(ltech_editor ALL DEPENDS Editor
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
+        "${donor}/WickedEngine/shaders" "$<TARGET_FILE_DIR:Editor>/shaders")
+add_custom_target(export_test_room
+    COMMAND "$<TARGET_FILE:Editor>" --export-room
+        "${CMAKE_CURRENT_SOURCE_DIR}/maps/test-room.wiscene" "${CMAKE_CURRENT_SOURCE_DIR}/maps/test-room.server.json"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/wicked/Editor"
+    DEPENDS ltech_editor VERBATIM)
+
+add_library(room_map STATIC room_map.cpp)
+target_link_libraries(room_map PUBLIC WickedEngine)
+target_include_directories(room_map PRIVATE "${donor}/Editor")
+set_property(SOURCE "${donor}/Editor/main_Windows.cpp" TARGET_DIRECTORY Editor
+    APPEND PROPERTY COMPILE_DEFINITIONS wWinMain=WickedEditorMain)
+target_sources(Editor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/room_editor.cpp")
+target_include_directories(Editor PRIVATE "${donor}/Editor")
+target_link_libraries(Editor PRIVATE room_map)
+add_library(room_physics STATIC room_physics.cpp)
+target_link_libraries(room_physics PUBLIC room_map)
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../examples/pickup" pickup)
+add_library(room_host STATIC room_host.cpp room_save.cpp)
+target_include_directories(room_host PRIVATE "${donor}/Editor")
+target_link_libraries(room_host PUBLIC room_physics pickup_core)
+add_executable(ltech_client WIN32 client.cpp room_hud.cpp)
+target_link_libraries(ltech_client PRIVATE room_host)
+target_compile_options(ltech_client PRIVATE /utf-8)
+add_executable(ltech_server_probe server_probe.cpp check_pickup.cpp check_door.cpp)
+target_link_libraries(ltech_server_probe PRIVATE room_host)
+
+function(package_map app asset)
+    add_custom_target(${app}_map
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/maps"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/maps/${asset}"
+            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/maps/${asset}"
+        VERBATIM)
+    add_dependencies(${app} ${app}_map)
+endfunction()
+package_map(ltech_client test-room.wiscene)
+package_map(ltech_server_probe test-room.server.json)
+add_custom_target(room_client_assets
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/audio"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/audio/battery.wav"
+        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/audio/battery.wav"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/checkpoints"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/checkpoints/door-40.json"
+        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/checkpoints/door-40.json" VERBATIM)
+add_dependencies(ltech_client room_client_assets)
+add_custom_command(TARGET ltech_client POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${donor}/WickedEngine/dxcompiler.dll" "$<TARGET_FILE_DIR:ltech_client>"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
+        "${donor}/WickedEngine/shaders" "$<TARGET_FILE_DIR:ltech_client>/shaders"
+    VERBATIM)
+enable_testing()
+add_test(NAME headless_physics COMMAND ltech_server_probe)
+add_test(NAME headless_room_pickup COMMAND ltech_server_probe --verify-pickup)
+add_test(NAME door_write_40 COMMAND ltech_server_probe --save-door "${CMAKE_BINARY_DIR}/door-test/room.json")
+add_test(NAME door_load_40 COMMAND ltech_server_probe --load-door "${CMAKE_BINARY_DIR}/door-test/room.json")
+add_test(NAME door_packaged_checkpoint COMMAND ltech_server_probe --load-door "${CMAKE_CURRENT_SOURCE_DIR}/checkpoints/door-40.json")
+set_tests_properties(door_write_40 PROPERTIES FIXTURES_SETUP door_checkpoint)
+set_tests_properties(door_load_40 PROPERTIES FIXTURES_REQUIRED door_checkpoint)
+add_test(NAME gameplay_pickup COMMAND pickup_demo)
+add_executable(room_map_tests room_map_tests.cpp)
+target_link_libraries(room_map_tests PRIVATE room_physics)
+add_test(NAME room_map_validation COMMAND room_map_tests "${CMAKE_CURRENT_SOURCE_DIR}/maps/test-room.server.json")
+add_test(NAME editor_map_roundtrip COMMAND "${CMAKE_COMMAND}" "-DEDITOR=$<TARGET_FILE:Editor>"
+    "-DCOMPARE=$<TARGET_FILE:room_map_tests>" "-DMAPS=${CMAKE_CURRENT_SOURCE_DIR}/maps"
+    "-DSCRATCH=${CMAKE_BINARY_DIR}/map-roundtrip" -P "${CMAKE_CURRENT_SOURCE_DIR}/test_editor_export.cmake")
+set_tests_properties(editor_map_roundtrip PROPERTIES LABELS gpu TIMEOUT 240)
+foreach(hz IN ITEMS 30 60 144)
+    add_test(NAME room_playthrough_${hz} COMMAND ltech_client "--verify${hz}")
+    set_tests_properties(room_playthrough_${hz} PROPERTIES LABELS gpu RESOURCE_LOCK wicked_gpu TIMEOUT 180)
+endforeach()
+set_tests_properties(editor_map_roundtrip PROPERTIES RESOURCE_LOCK wicked_gpu)

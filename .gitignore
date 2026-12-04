@@ -1,0 +1,7 @@
+/build/
+/.vs/
+/.beads/
+/.dolt/
+*.gate.lock*
+*.user
+/log.txt

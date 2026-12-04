@@ -1,0 +1,59 @@
+#pragma once
+
+#include "types.hpp"
+
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace pickup {
+
+struct PickupItem {
+    ItemKind kind;
+    Position position;
+    bool locked = false;
+
+    std::optional<PickupStatus> refusalAt(Position playerPosition) const;
+};
+
+class Inventory {
+public:
+    Inventory() = default;
+    explicit Inventory(InventoryView saved) : contents_(saved) {}
+    static constexpr unsigned stackLimit = 3;
+    bool tryAdd(ItemKind kind);
+    const InventoryView& view() const { return contents_; }
+
+private:
+    InventoryView contents_;
+};
+
+struct Player {
+    Position position;
+    Inventory inventory{};
+};
+
+struct TakeResult {
+    PickupStatus status;
+    std::optional<PickupEvent> event;
+};
+
+class World {
+public:
+    explicit World(std::map<PlayerId, Player> players) : players_(std::move(players)) {}
+    EntityId spawn(PickupItem item);
+    TakeResult take(PlayerId player, EntityId target, std::optional<EntityId> focused = std::nullopt);
+    void move(PlayerId player, Position position) { players_.at(player).position = position; }
+    bool available(EntityId id) const { return items_.count(id) != 0; }
+    WorldView view() const;
+    void restore(PlayerId player, InventoryView inventory, Revision revision, const std::vector<EntityId>& removed);
+    const InventoryView& inventory(PlayerId player) const { return players_.at(player).inventory.view(); }
+
+private:
+    std::map<PlayerId, Player> players_;
+    std::map<EntityId, PickupItem> items_;
+    EntityId nextEntity_ = 1;
+    Revision revision_ = 0;
+};
+
+} // namespace pickup

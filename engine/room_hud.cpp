@@ -1,0 +1,61 @@
+#include "room_hud.h"
+
+void RoomHud::load(wi::RenderPath3D& path, const std::filesystem::path& audioPath) {
+    for (auto* label : {&inventory_, &reticle_, &prompt_, &controls_}) {
+        label->params.shadowColor = wi::Color(10,18,22,245);
+        label->params.shadow_offset_x = 1;
+        label->params.shadow_offset_y = 1;
+        path.AddFont(label);
+    }
+    inventory_.params.size = 23;
+    inventory_.params.posX = 22;
+    inventory_.params.posY = 16;
+    reticle_.SetText(L"+");
+    reticle_.params.size = 22;
+    reticle_.params.h_align = reticle_.params.v_align = wi::font::WIFALIGN_CENTER;
+    prompt_.SetText(L"[E]  Подобрать батарею");
+    prompt_.params.size = 20;
+    prompt_.params.h_align = wi::font::WIFALIGN_CENTER;
+    prompt_.SetHidden();
+    controls_.params.size = 15;
+    controls_.params.posX = 22;
+    controls_.params.v_align = wi::font::WIFALIGN_BOTTOM;
+    if (wi::audio::CreateSound(audioPath.u8string(), &chime_) && wi::audio::CreateSoundInstance(&chime_, &voice_))
+        wi::audio::SetVolume(0.65f, &voice_);
+    else
+        wilog_warning("Pickup sound unavailable: %s", audioPath.u8string().c_str());
+}
+
+void RoomHud::update(const wi::Canvas& canvas, unsigned batteries, bool pickup, bool door, bool paused,
+                     const std::wstring& status) {
+    const bool focused = pickup || door;
+    if (focused) prompt_.SetText(pickup ? L"[E]  Подобрать батарею" :
+        batteries ? L"[E]  Открыть дверь" : L"Для двери нужна батарея");
+    inventory_.SetText(L"Батареи: " + std::to_wstring(batteries));
+    reticle_.params.posX = prompt_.params.posX = 0.5f * canvas.GetLogicalWidth();
+    reticle_.params.posY = 0.5f * canvas.GetLogicalHeight();
+    reticle_.params.color = focused ? wi::Color(193,255,124,255) : wi::Color::White();
+    prompt_.params.posY = reticle_.params.posY + 22;
+    prompt_.SetHidden(!focused || paused);
+    reticle_.SetHidden(paused);
+    controls_.params.posY = canvas.GetLogicalHeight() - 13;
+    if (!status.empty()) controls_.SetText(status);
+    else controls_.SetText(paused ? L"Пауза  ·  Пробел — продолжить" : L"WASD — ходьба    F5 / F9 — сохранить / загрузить    F8 — дверь на 40%");
+}
+
+void RoomHud::stopPickup() { if (voice_.IsValid()) wi::audio::Stop(&voice_); }
+
+void RoomHud::playPickup(DirectX::XMFLOAT3 emitter, DirectX::XMFLOAT3 eye, DirectX::XMFLOAT3 look) {
+    if (!voice_.IsValid()) return;
+    wi::audio::SoundInstance3D sound;
+    sound.emitterPos = emitter;
+    sound.listenerPos = eye;
+    sound.listenerFront = look;
+    const auto front = DirectX::XMLoadFloat3(&look);
+    const auto right = DirectX::XMVector3Normalize(DirectX::XMVector3Cross(DirectX::XMVectorSet(0,1,0,0), front));
+    DirectX::XMStoreFloat3(&sound.listenerUp, DirectX::XMVector3Cross(front, right));
+    wi::audio::Stop(&voice_);
+    wi::audio::Update3D(&voice_, sound);
+    wi::audio::Play(&voice_);
+    ++plays_;
+}
