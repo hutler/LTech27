@@ -26,8 +26,8 @@ uint64_t integer(const json& j, uint64_t limit) {
 }
 
 void writeSave(const RoomSave& s, const std::filesystem::path& path) {
-    const json doc = {
-        {"format","ltech.room.save"}, {"version",1}, {"map","test-room"}, {"tick",s.tick},
+    json doc = {
+        {"format","ltech.room.save"}, {"version",2}, {"map","test-room"}, {"tick",s.tick},
         {"door",{{"guid",s.doorGuid},{"activated",s.doorActivated},{"step",s.doorStep}}},
         {"crate",{{"guid",s.boxGuid},{"position",vec(s.box)},{"rotation",quat(s.boxRotation)},{"velocity",vec(s.boxVelocity)}}},
         {"player",{{"eye",vec(s.eye)},{"aim",vec(s.aim)},{"velocity",vec(s.playerVelocity)}}},
@@ -35,6 +35,12 @@ void writeSave(const RoomSave& s, const std::filesystem::path& path) {
                       {"revision",s.inventory.revision}}},
         {"worldRevision",s.worldRevision}, {"availablePickups",s.available}
     };
+    doc["patrol"]=nullptr;
+    if (s.patrol) {
+        const auto& npc=*s.patrol;
+        doc["patrol"]={{"guid",npc.guid},{"target",npc.target},{"feet",vec(npc.feet)},{"yaw",npc.yaw},
+            {"mode",npc.mode==PatrolMode::Walking ? "Walking" : "WaitingForDoor"},{"velocity",vec(s.patrolVelocity)}};
+    }
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
     writeAtomic(path, doc.dump(2) + "\n");
 }
@@ -43,9 +49,26 @@ RoomSave readSave(const std::filesystem::path& path, const RoomMap& map) {
     std::ifstream file(path);
     if (!file) throw std::runtime_error("Cannot open save: " + path.u8string());
     const json j = json::parse(file);
-    if (j.at("format") != "ltech.room.save" || j.at("version") != 1 || j.at("map") != "test-room")
+    if (j.at("format") != "ltech.room.save" || (j.at("version") != 1 && j.at("version") != 2) || j.at("map") != "test-room")
         throw std::runtime_error("Unsupported save or map");
     RoomSave s;
+    if (j.at("version")==2) {
+        const auto& obj=j.at("patrol");
+        const auto it=std::find_if(map.objects.begin(),map.objects.end(),[](const Placement& p){return p.type=="PatrolNPC";});
+        if (obj.is_null() != (it==map.objects.end())) throw std::runtime_error("Patrol does not match map");
+        if (!obj.is_null()) {
+            PatrolView npc;
+            npc.guid=obj.at("guid"); npc.target=obj.at("target"); npc.feet=xyz(obj.at("feet"));
+            npc.yaw=obj.at("yaw").get<float>();
+            if (npc.guid!=it->guid || (npc.target!=it->route[0] && npc.target!=it->route[1]) || !std::isfinite(npc.yaw))
+                throw std::runtime_error("Invalid patrol identity, target or orientation");
+            if (obj.at("mode")=="Walking") npc.mode=PatrolMode::Walking;
+            else if (obj.at("mode")=="WaitingForDoor") npc.mode=PatrolMode::WaitingForDoor;
+            else throw std::runtime_error("Invalid patrol mode");
+            s.patrol=std::move(npc);
+            s.patrolVelocity=xyz(obj.at("velocity"));
+        }
+    }
     s.tick = unsigned(integer(j.at("tick"), std::numeric_limits<unsigned>::max()-1));
     if (s.tick == 0) throw std::runtime_error("Save predates the first room tick");
     const auto& d = j.at("door"); const auto& b = j.at("crate"); const auto& p = j.at("player");

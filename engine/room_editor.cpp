@@ -61,6 +61,25 @@ auto& tag(Scene& scene, Entity id, const char* type, const char* shape,
     return m;
 }
 
+void addPatrol(Scene& s) {
+    for (size_t i=0; i<s.metadatas.GetCount(); ++i)
+        if (s.metadatas[i].string_values.get("game.type")=="PatrolNPC") throw std::runtime_error("Patrol already exists");
+    const auto nearPoint = tag(s, marker(s, "Patrol point - entrance", {0,0,-0.4f}), "PatrolPoint", "none").string_values.get("game.guid");
+    const auto farPoint = tag(s, marker(s, "Patrol point - rear", {0,0,4.2f}), "PatrolPoint", "none").string_values.get("game.guid");
+    const Entity npc = marker(s, "Patrol robot", {0,0,4.2f}, XM_PI);
+    auto& metadata = tag(s,npc,"PatrolNPC","character_capsule");
+    metadata.string_values.set("game.route0",nearPoint);
+    metadata.string_values.set("game.route1",farPoint);
+    const XMFLOAT4 body{0.87f,0.64f,0.16f,1}, trim{0.13f,0.17f,0.2f,1};
+    auto part=[&](const char* name, XMFLOAT3 center, XMFLOAT3 half, XMFLOAT4 color) {
+        s.Component_Attach(cube(s,name,center,half,color),npc,true);
+    };
+    part("Patrol chassis",{0,0.87f,0},{0.23f,0.40f,0.18f},body);
+    part("Patrol head",{0,1.51f,0},{0.22f,0.20f,0.18f},trim);
+    part("Patrol visor",{0,1.54f,0.19f},{0.16f,0.06f,0.025f},{0.18f,0.86f,0.98f,1});
+    for (float x : {-0.14f,0.14f}) part("Patrol leg",{x,0.24f,0},{0.085f,0.23f,0.12f},trim);
+}
+
 void author(Scene& s) {
     const XMFLOAT4 steel{0.12f,0.19f,0.24f,1}, teal{0.05f,0.48f,0.55f,1};
     auto solid = [&](const char* name, XMFLOAT3 pos, XMFLOAT3 half, XMFLOAT4 color) {
@@ -90,6 +109,7 @@ void author(Scene& s) {
     w.ambient = {0.22f,0.24f,0.28f};
     w.horizon = {0.22f,0.30f,0.35f};
     w.zenith = {0.15f,0.21f,0.28f};
+    addPatrol(s);
 }
 
 void CALLBACK runCommand(HWND, UINT, UINT_PTR timer, DWORD) {
@@ -110,6 +130,9 @@ void CALLBACK runCommand(HWND, UINT, UINT_PTR timer, DWORD) {
             if (command == L"--create-room") {
                 if (fs::exists(destination)) throw std::runtime_error("Creation needs a new filename; export an existing map to keep its GUIDs");
                 author(scene);
+            } else if (command == L"--add-room-patrol") {
+                room::readScene(scene,source);
+                addPatrol(scene);
             } else if (command == L"--export-room") {
                 // Read the authored transforms exactly as the runtime client does.
                 room::readScene(scene, source);
@@ -155,7 +178,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
     int count = 0;
     auto argv = CommandLineToArgvW(GetCommandLineW(), &count);
     if (count > 1) command = argv[1];
-    bool batch = command == L"--create-room" || command == L"--resave-room" || command == L"--export-room";
+    bool batch = command == L"--create-room" || command == L"--resave-room" || command == L"--export-room" || command == L"--add-room-patrol";
     bool open = command == L"--open-room";
     if (batch || open) {
         const bool single = open || command == L"--create-room";

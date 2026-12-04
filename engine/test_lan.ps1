@@ -47,6 +47,26 @@ try {
     $a=Get-Content (Join-Path $run 'a.passed')
     $b=Get-Content (Join-Path $run 'b.passed')
     $late=Get-Content (Join-Path $run 'late.passed')
+    $traces = @{}
+    foreach ($role in @('a','b','late')) {
+        $trace = @{}
+        foreach ($row in Get-Content (Join-Path $run ($role+'.patrol'))) {
+            $tick, $state = $row -split ' ',2
+            $trace[$tick] = $state
+        }
+        $traces[$role] = $trace
+    }
+    $common = 0
+    foreach ($tick in $traces.late.Keys) {
+        if ($traces.a.ContainsKey($tick) -and $traces.b.ContainsKey($tick)) {
+            if ($traces.a[$tick] -ne $traces.b[$tick] -or $traces.a[$tick] -ne $traces.late[$tick]) {
+                throw "NPC differs between clients on server tick $tick"
+            }
+            ++$common
+        }
+    }
+    if ($common -lt 2) { throw 'Too few common server ticks to compare the late join' }
+    Write-Output "Identical NPC state on $common shared server ticks"
     if (@(@($a,$b) | Where-Object { $_ -match 'batteries=1' }).Count -ne 1) { throw 'Expected a single winner' }
     Set-Content -LiteralPath $stopFile -Value 'stop'
     if (!$serverProcess.WaitForExit(5000) -or $serverProcess.ExitCode -ne 0) { throw 'Dedicated host failed to stop' }

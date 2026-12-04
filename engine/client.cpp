@@ -30,6 +30,9 @@ public:
     unsigned networkEffects=0;
     unsigned shownTick = 0;
     std::string shownEpoch;
+    wi::ecs::Entity patrolRoot = wi::ecs::INVALID_ENTITY;
+    bool patrolVisible = true;
+    std::string patrolGuid;
     std::unique_ptr<pickup::Client> replica;
     pickup::ConnectionId peer = 0;
     pickup::EntityId focused = 0;
@@ -147,6 +150,7 @@ public:
         path.scene = scene.get();
         visualScene = std::move(scene);
         placements = std::move(bindings);
+        bindPatrol();
         host = std::move(nextHost);
         replica = std::move(nextClient);
         visuals = std::move(nextVisuals);
@@ -178,6 +182,8 @@ public:
             const auto& gate=placements.map.first("Door");
             box=placements.entities.at(crate.guid); boxScale=crate.half;
             door=placements.entities.at(gate.guid); doorScale=gate.half;
+            bindPatrol();
+            presentPatrol(nullptr);
         }
 
         path.init(canvas);
@@ -323,6 +329,43 @@ public:
         t->MatrixTransform(world * XMMatrixInverse(nullptr, parent));
     }
 
+    void bindPatrol() {
+        patrolRoot=wi::ecs::INVALID_ENTITY;
+        patrolGuid.clear();
+        patrolVisible=true;
+        for (const auto& p:placements.map.objects) if (p.type=="PatrolNPC") {
+            patrolGuid=p.guid;
+            patrolRoot=placements.entities.at(p.guid);
+        }
+    }
+
+    void presentPatrol(const room::PatrolView* npc) {
+        if (npc && npc->guid!=patrolGuid) throw std::runtime_error("Patrol GUID differs from client map");
+        if (!patrolRoot) return;
+        const bool visible=npc!=nullptr;
+        if (visible!=patrolVisible) {
+            for (size_t i=0;i<path.scene->objects.GetCount();++i)
+                if (path.scene->Entity_IsDescendant(path.scene->objects.GetEntity(i),patrolRoot))
+                    path.scene->objects[i].SetRenderable(visible);
+            patrolVisible=visible;
+        }
+        if (npc) {
+            XMFLOAT4 rotation;
+            XMStoreFloat4(&rotation,XMQuaternionRotationAxis(XMVectorSet(0,1,0,0),npc->yaw));
+            setPose(patrolRoot,{1,1,1},npc->feet,rotation);
+        }
+    }
+
+    bool patrolModelMatches(const room::PatrolView* npc) const {
+        if (!npc || !patrolRoot || !patrolVisible || npc->guid!=patrolGuid) return false;
+        const auto* t=path.scene->transforms.GetComponent(patrolRoot);
+        const auto pos=t->GetPosition();
+        const auto rot=t->GetRotation();
+        const auto facing=XMVector3Rotate(XMVectorSet(0,0,1,0),XMLoadFloat4(&rot));
+        return XMVector3NearEqual(XMLoadFloat3(&pos),XMLoadFloat3(&npc->feet),XMVectorReplicate(0.0002f)) &&
+            XMVector3NearEqual(facing,XMVectorSet(std::sin(npc->yaw),0,std::cos(npc->yaw),0),XMVectorReplicate(0.0002f));
+    }
+
     void updateNetwork(float dt) {
         captureMouse(!lanTest && !paused && GetForegroundWindow()==window && !IsIconic(window));
         if (lanTest && lanTest->waiting()) { wi::Application::Update(dt); return; }
@@ -348,6 +391,7 @@ public:
             shownTick=f->tick;
             setPose(box,boxScale,f->pose.box,f->pose.boxRotation);
             setPose(door,doorScale,f->pose.door,f->pose.doorRotation);
+            presentPatrol(f->patrol ? &*f->patrol : nullptr);
             for (const auto& p:placements.map.objects) if (p.type=="PickupItem") {
                 const auto entity=placements.entities.at(p.guid);
                 for (size_t i=0;i<path.scene->objects.GetCount();++i) {
@@ -376,7 +420,7 @@ public:
         wi::Application::Update(dt);
         if (lanTest && lanTest->presented(*f,path.scene->transforms.GetComponent(door)->GetPosition().x,
             path.scene->objects.GetComponent(placements.entities.at(placements.map.first("PickupItem").guid))->IsRenderable(),
-            networkEffects,hud.inventoryText())) PostQuitMessage(0);
+            networkEffects,hud.inventoryText(),patrolModelMatches(f->patrol ? &*f->patrol : nullptr))) PostQuitMessage(0);
     }
 
     void Update(float dt) override {
@@ -405,6 +449,7 @@ public:
             auto pose = host->pose();
             setPose(box, boxScale, pose.box, pose.boxRotation);
             setPose(door, doorScale, pose.door, pose.doorRotation);
+            presentPatrol(host->patrol());
         }
         path.camera->Eye = host->eye();
         path.camera->At = host->aim();
@@ -424,7 +469,7 @@ public:
             const auto shown = path.scene->transforms.GetComponent(door)->GetPosition();
             auto body = host->pose().door;
             verifiedModel = XMVector3NearEqual(XMLoadFloat3(&shown), XMLoadFloat3(&body), XMVectorReplicate(0.0001f)) &&
-                hud.inventoryText() == L"Батареи: 1";
+                hud.inventoryText() == L"Батареи: 1" && patrolModelMatches(host->patrol());
         }
         ++frames;
     }

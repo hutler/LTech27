@@ -8,7 +8,7 @@ class LanPlaythrough {
     bool waiting() const;
     room::WalkInput drive(lan::Client&, const room::RoomMap&);
     bool presented(const lan::Frame&, float doorX, bool batteryVisible, unsigned heard,
-                   const std::wstring& inventory);
+                   const std::wstring& inventory, bool patrolMatches);
 
   private:
     std::string role_, guid_, epoch_;
@@ -17,4 +17,6 @@ class LanPlaythrough {
          rejoined_ = false, moved_ = false;
     unsigned id_ = 0, resumeAt_ = 0, resumeStep_ = 0, firstStep_ = 0;
     unsigned lastDiagnostic_ = 0;
+    std::map<unsigned,std::string> patrolTrace_;
+    bool sawPatrolWait_ = false, sawPatrolCross_ = false;
 };

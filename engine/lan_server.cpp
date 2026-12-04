@@ -194,7 +194,12 @@ class Dedicated {
         for (const auto& [id, peer] : peers)
             if (host.ticks() - peer.lastSeen < 300)
                 players.push_back({id, vector(host.eye(id))});
+        Json patrol=nullptr;
+        if (const auto* npc=host.patrol())
+            patrol={{"guid",npc->guid},{"target",npc->target},{"feet",vector(npc->feet)},{"yaw",npc->yaw},
+                    {"mode",npc->mode==room::PatrolMode::Walking ? "Walking" : "WaitingForDoor"}};
         socket.send(p.address, {{"type", "state"},
+                                {"patrol",patrol},
                                 {"epoch", epoch},
                                 {"session", p.session},
                                 {"tick", host.ticks()},

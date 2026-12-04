@@ -33,6 +33,22 @@
     "revision": 1
   },
   "map": "test-room",
+  "patrol": {
+    "feet": [
+      0.0,
+      -5.960464477539063e-08,
+      2.8059351444244385
+    ],
+    "guid": "ab34df15-bdbf-4188-936d-8492e78b9e3b",
+    "mode": "WaitingForDoor",
+    "target": "ee2bc197-925a-4f01-a3fa-f221649f1a02",
+    "velocity": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "yaw": 3.1415927410125732
+  },
   "player": {
     "aim": [
       -0.4933070242404938,
@@ -51,6 +67,6 @@
     ]
   },
   "tick": 181,
-  "version": 1,
+  "version": 2,
   "worldRevision": 2
 }

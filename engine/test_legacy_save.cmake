@@ -1,0 +1,6 @@
+file(READ "${CHECKPOINT}" data)
+string(JSON data REMOVE "${data}" patrol)
+string(JSON data SET "${data}" version 1)
+file(MAKE_DIRECTORY "${SCRATCH}")
+file(WRITE "${SCRATCH}/v1.json" "${data}")
+execute_process(COMMAND "${PROBE}" --load-door "${SCRATCH}/v1.json" COMMAND_ERROR_IS_FATAL ANY)

@@ -37,8 +37,10 @@ void RoomMap::validate() const {
         if (!inserted) fail("duplicate GUID also used by " + it->second);
         ++counts[p.type];
         if (p.type != "SpawnPoint" && p.type != "PickupItem" && p.type != "Door" &&
-            p.type != "StaticBox" && p.type != "DynamicBox") fail("unknown game.type " + p.type);
-        const auto shape = p.type == "SpawnPoint" ? "none" : p.type == "PickupItem" ? "trigger_box" : "box";
+            p.type != "StaticBox" && p.type != "DynamicBox" && p.type != "PatrolNPC" &&
+            p.type != "PatrolPoint") fail("unknown game.type " + p.type);
+        const auto shape = p.type == "SpawnPoint" || p.type == "PatrolPoint" ? "none" :
+            p.type == "PatrolNPC" ? "character_capsule" : p.type == "PickupItem" ? "trigger_box" : "box";
         if (p.shape != shape) fail("invalid collision shape " + p.shape);
         if (p.type == "PickupItem" && p.definition != "battery.v1") fail("unknown pickup definition " + p.definition);
         if (p.type == "Door" && (!std::isfinite(p.travel) || p.travel <= 0)) fail("invalid door travel");
@@ -46,7 +48,7 @@ void RoomMap::validate() const {
             fail("non-finite position");
         const float q = XMVectorGetX(XMVector4LengthSq(XMLoadFloat4(&p.rotation)));
         if (!std::isfinite(q) || std::abs(q - 1) > 0.0001f) fail("invalid rotation quaternion");
-        if (p.shape != "none" && (!std::isfinite(p.half.x) || !std::isfinite(p.half.y) ||
+        if ((p.shape == "box" || p.shape == "trigger_box") && (!std::isfinite(p.half.x) || !std::isfinite(p.half.y) ||
             !std::isfinite(p.half.z) || p.half.x <= 0 || p.half.y <= 0 || p.half.z <= 0))
             fail("invalid box half extents");
     }
@@ -54,6 +56,16 @@ void RoomMap::validate() const {
         if (counts[type] != 1) throw std::runtime_error(std::string("Test room expects one ") + type);
     first("PickupItem");
     first("StaticBox");
+    if (counts["PatrolNPC"] > 1) throw std::runtime_error("Test room supports one PatrolNPC");
+    if (counts["PatrolNPC"]) {
+        const auto& npc = first("PatrolNPC");
+        if (npc.route[0] == npc.route[1]) throw std::runtime_error(npc.name + ": duplicate patrol waypoint");
+        for (const auto& guid : npc.route) {
+            if (std::none_of(objects.begin(), objects.end(), [&](const Placement& p) {
+                return p.type == "PatrolPoint" && p.guid == guid;
+            })) throw std::runtime_error(npc.name + ": missing patrol waypoint " + guid);
+        }
+    }
 }
 
 void readScene(wi::scene::Scene& scene, const std::filesystem::path& path) {
@@ -78,6 +90,8 @@ SceneMap inspectScene(const wi::scene::Scene& scene) {
         p.shape = meta.string_values.get("game.collider");
         p.definition = meta.string_values.get("game.definition");
         p.travel = meta.float_values.get("game.travel");
+        if (p.type == "PatrolNPC")
+            p.route = {meta.string_values.get("game.route0"), meta.string_values.get("game.route1")};
         auto fail = [&](const char* why) { throw std::runtime_error(p.name + ": " + why); };
         if (!canonicalGuid(p.guid)) fail("missing or invalid game.guid");
         if (!scene.transforms.Contains(id)) fail("missing transform");
@@ -96,7 +110,7 @@ SceneMap inspectScene(const wi::scene::Scene& scene) {
             if (!XMVector3NearEqual(world.r[r], composed.r[r], XMVectorReplicate(0.0001f))) fail("sheared box");
         XMStoreFloat3(&p.position, pos);
         XMStoreFloat4(&p.rotation, rotation);
-        if (p.shape != "none") {
+        if (p.shape == "box" || p.shape == "trigger_box") {
             XMStoreFloat3(&p.half, scale); // map convention: the local box spans [-1,1]
             const auto* object = scene.objects.GetComponent(id);
             if (!object || !scene.meshes.Contains(object->meshID)) fail("broken visual mesh reference");
@@ -136,7 +150,12 @@ RoomMap readManifest(const std::filesystem::path& path) {
             p.rotation = {q[0], q[1], q[2], q[3]};
             const auto& collision = j.at("collision");
             p.shape = collision.at("shape");
-            if (p.shape != "none") p.half = vec3(collision.at("halfExtents"));
+            if (p.shape == "box" || p.shape == "trigger_box") p.half = vec3(collision.at("halfExtents"));
+            if (p.type == "PatrolNPC") {
+                const auto& route = j.at("route");
+                if (!route.is_array() || route.size()!=2) throw std::runtime_error("expected two patrol waypoints");
+                p.route = route.get<std::array<std::string,2>>();
+            }
             if (p.type == "PickupItem") p.definition = j.at("definition");
             if (p.type == "Door") p.travel = j.at("travelX");
         } catch (const std::exception& e) { throw std::runtime_error(p.name + ": " + e.what()); }
@@ -154,7 +173,8 @@ void writeManifest(const RoomMap& map, const std::filesystem::path& path) {
             {"position",{p.position.x,p.position.y,p.position.z}},
             {"rotation",{p.rotation.x,p.rotation.y,p.rotation.z,p.rotation.w}},
             {"collision",{{"shape",p.shape}}}};
-        if (p.shape != "none") j["collision"]["halfExtents"] = {p.half.x,p.half.y,p.half.z};
+        if (p.shape == "box" || p.shape == "trigger_box") j["collision"]["halfExtents"] = {p.half.x,p.half.y,p.half.z};
+        if (p.type == "PatrolNPC") j["route"] = p.route;
         if (p.type == "PickupItem") j["definition"] = p.definition;
         if (p.type == "Door") j["travelX"] = p.travel;
         doc["objects"].push_back(std::move(j));

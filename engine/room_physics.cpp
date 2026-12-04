@@ -1,6 +1,13 @@
 #include "room_physics.h"
 #include "wiPhysics.h"
 #include <algorithm>
+#include <limits>
+#include <Jolt/Jolt.h>
+#include <Jolt/Physics/Collision/CollisionDispatch.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 
 namespace room {
 using namespace wi::scene;
@@ -35,10 +42,14 @@ namespace { constexpr float eyeHeight = 1.75f; }
 
 wi::ecs::Entity PhysicsRoom::addWalker(XMFLOAT3 spawnEye) {
     spawnEye.y -= eyeHeight;
+    return addCharacter(spawnEye);
+}
+
+wi::ecs::Entity PhysicsRoom::addCharacter(XMFLOAT3 feet) {
     const auto walker = wi::ecs::CreateEntity();
-    spawnFeet_.emplace(walker, spawnEye);
+    spawnFeet_.emplace(walker, feet);
     auto& t = scene_.transforms.Create(walker);
-    t.translation_local = spawnEye;
+    t.translation_local = feet;
     t.UpdateTransform();
     auto& body = scene_.rigidbodies.Create(walker);
     body.shape = RigidBodyPhysicsComponent::CAPSULE;
@@ -55,11 +66,16 @@ void PhysicsRoom::removeWalker(wi::ecs::Entity walker) {
     spawnFeet_.erase(walker);
 }
 
-void PhysicsRoom::walk(wi::ecs::Entity walker, XMFLOAT3 direction) {
-    wi::physics::MoveCharacter(*scene_.rigidbodies.GetComponent(walker), direction, 3.2f);
+void PhysicsRoom::walk(wi::ecs::Entity walker, XMFLOAT3 direction, float speed) {
+    wi::physics::MoveCharacter(*scene_.rigidbodies.GetComponent(walker), direction, speed);
 }
 
 XMFLOAT3 PhysicsRoom::walkerEye(wi::ecs::Entity walker) {
+    auto feet = characterFeet(walker);
+    return {feet.x, feet.y + eyeHeight, feet.z};
+}
+
+XMFLOAT3 PhysicsRoom::characterFeet(wi::ecs::Entity walker) {
     auto& body = *scene_.rigidbodies.GetComponent(walker);
     const auto spawnFeet = spawnFeet_.at(walker);
     auto feet = ticks_ ? wi::physics::GetPosition(body) : spawnFeet;
@@ -68,7 +84,29 @@ XMFLOAT3 PhysicsRoom::walkerEye(wi::ecs::Entity walker) {
         wi::physics::SetLinearVelocity(body, {});
         feet = spawnFeet;
     }
-    return {feet.x, feet.y + eyeHeight, feet.z};
+    return feet;
+}
+
+float PhysicsRoom::distanceToDoor(wi::ecs::Entity walker, XMFLOAT3 destination) {
+    if (!ticks_) return std::numeric_limits<float>::infinity();
+    const auto feet = characterFeet(walker);
+    const auto& profile = scene_.rigidbodies.GetComponent(walker)->capsule;
+    auto& gate = *scene_.rigidbodies.GetComponent(door_);
+    const auto p = wi::physics::GetPosition(gate);
+    const auto q = wi::physics::GetRotation(gate);
+    const auto half = gate.box.halfextents;
+    // Same dimensions and convex radius used by Wicked's Jolt body factory.
+    JPH::CapsuleShape capsule(profile.height,profile.radius);
+    JPH::BoxShape box(JPH::Vec3(half.x,half.y,half.z),0.001f);
+    const JPH::Vec3 delta(destination.x-feet.x,0,destination.z-feet.z);
+    if (delta.LengthSq()<1e-10f) return std::numeric_limits<float>::infinity();
+    const auto start = JPH::Mat44::sTranslation({feet.x,feet.y+profile.height+profile.radius,feet.z});
+    const auto panel = JPH::Mat44::sRotationTranslation({q.x,q.y,q.z,q.w},{p.x,p.y,p.z});
+    const auto scale = JPH::Vec3::sReplicate(1);
+    JPH::ShapeCast cast(&capsule,scale,start,delta);
+    JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> hits;
+    JPH::CollisionDispatch::sCastShapeVsShapeWorldSpace(cast,{},&box,scale,{},panel,{},{},hits);
+    return hits.HadHit() ? hits.mHit.mFraction*delta.Length() : std::numeric_limits<float>::infinity();
 }
 
 float PhysicsRoom::solidDistance(XMFLOAT3 eye, XMFLOAT3 direction, float maximum) const {
@@ -84,6 +122,9 @@ bool PhysicsRoom::lookingAtDoor(XMFLOAT3 eye, XMFLOAT3 aim, float reach) const {
 }
 
 XMFLOAT3 PhysicsRoom::walkerVelocity(wi::ecs::Entity walker) { return wi::physics::GetVelocity(*scene_.rigidbodies.GetComponent(walker)); }
+void PhysicsRoom::setWalkerVelocity(wi::ecs::Entity walker, XMFLOAT3 velocity) {
+    wi::physics::SetLinearVelocity(*scene_.rigidbodies.GetComponent(walker),velocity);
+}
 XMFLOAT3 PhysicsRoom::boxVelocity() { return wi::physics::GetVelocity(*scene_.rigidbodies.GetComponent(box_)); }
 
 void PhysicsRoom::restore(unsigned tick, unsigned doorStep, wi::ecs::Entity walker, XMFLOAT3 eye, XMFLOAT3 velocity,

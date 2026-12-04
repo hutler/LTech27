@@ -61,6 +61,15 @@ struct Client::Impl {
         f.eye = vector(j.at("eye"));
         f.aim = vector(j.at("aim"));
         f.pose = {vector(j.at("box")), vector(j.at("door")), rotation(j.at("boxQ")), rotation(j.at("doorQ"))};
+        if (auto it=j.find("patrol"); it!=j.end() && !it->is_null()) {
+            room::PatrolView npc;
+            npc.guid=it->at("guid"); npc.target=it->at("target");
+            npc.feet=vector(it->at("feet")); npc.yaw=it->at("yaw");
+            const auto& mode=it->at("mode");
+            if (mode=="WaitingForDoor") npc.mode=room::PatrolMode::WaitingForDoor;
+            else if (mode!="Walking") return;
+            f.patrol=std::move(npc);
+        }
         for (const auto& entry : j.at("players"))
             f.players.emplace(entry.at(0).get<unsigned>(), vector(entry.at(1)));
         for (const auto& entry : j.at("fx")) {

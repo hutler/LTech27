@@ -1,5 +1,5 @@
 #pragma once
-#include "room_physics.h"
+#include "patrol.h"
 #include "types.hpp"
 
 namespace room {
@@ -12,6 +12,8 @@ struct RoomSave {
     pickup::InventoryView inventory;
     pickup::Revision worldRevision = 0;
     std::map<std::string, bool> available;
+    std::optional<PatrolView> patrol;
+    DirectX::XMFLOAT3 patrolVelocity{};
 };
 void writeSave(const RoomSave& save, const std::filesystem::path& path);
 RoomSave readSave(const std::filesystem::path& path, const RoomMap& map);

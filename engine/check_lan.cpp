@@ -1,4 +1,6 @@
 #include "check_lan.h"
+#include <sstream>
+#include <iomanip>
 #include <fstream>
 #include <cmath>
 
@@ -104,18 +106,30 @@ room::WalkInput LanPlaythrough::drive(lan::Client& net, const room::RoomMap& map
 }
 
 bool LanPlaythrough::presented(const lan::Frame& f, float doorX, bool batteryVisible, unsigned heard,
-                               const std::wstring& inventory) {
+                               const std::wstring& inventory, bool patrolMatches) {
     if (!id_)
         return false;
     require(std::abs(doorX - f.pose.door.x) < 0.0002f, "rendered door differs from network snapshot");
     require(batteryVisible == (f.available.count(guid_) != 0), "rendered pickup differs from snapshot");
     require(inventory == L"Батареи: " + std::to_wstring(f.batteries), "HUD differs from private inventory");
-    if (f.doorStep != room::doorTravelTicks)
+    require(patrolMatches && f.patrol.has_value(),"rendered NPC differs from authoritative position or facing");
+    const auto& npc=*f.patrol;
+    const bool waiting=npc.mode==room::PatrolMode::WaitingForDoor;
+    sawPatrolWait_ |= waiting && f.doorStep==0 && npc.feet.z>2.46f;
+    sawPatrolCross_ |= !waiting && npc.feet.z<1.53f;
+    if (!patrolTrace_.count(f.tick)) {
+        std::ostringstream line;
+        line<<std::setprecision(9)<<npc.guid<<' '<<npc.target<<' '<<npc.feet.x<<' '<<npc.feet.y<<' '
+            <<npc.feet.z<<' '<<npc.yaw<<' '<<waiting;
+        patrolTrace_.emplace(f.tick,line.str());
+    }
+    if (f.doorStep != room::doorTravelTicks || !sawPatrolCross_)
         return false;
     if (role_ == "late")
         require(heard == 0 && firstStep_ > 0 && firstStep_ < room::doorTravelTicks,
                 "invalid mid-motion late join");
     else {
+        require(sawPatrolWait_,"client never observed the patrol waiting at the closed door");
         require(resolved_ && usedDoor_ && moved_ && heard == 1,
                 "missing interaction, motion or duplicate pickup effect");
         if (winner_)
@@ -126,6 +140,9 @@ bool LanPlaythrough::presented(const lan::Frame& f, float doorX, bool batteryVis
     auto report = "player=" + std::to_string(id_) + " batteries=" + std::to_string(f.batteries) +
                   " effects=" + std::to_string(heard) + " firstStep=" + std::to_string(firstStep_) +
                   " resumedStep=" + std::to_string(resumeStep_) + " finalStep=120";
-    room::writeAtomic(dir_ / (role_ + ".passed"), report);
+    std::ostringstream trace;
+    for (const auto& [tick,line]:patrolTrace_) trace<<tick<<' '<<line<<'\n';
+    room::writeAtomic(dir_ / (role_ + ".patrol"),trace.str());
+    room::writeAtomic(dir_ / (role_ + ".passed"), report+" patrolCrossed=1");
     return true;
 }

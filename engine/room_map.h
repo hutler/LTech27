@@ -1,6 +1,7 @@
 #pragma once
 #include "wiScene.h"
 #include <filesystem>
+#include <array>
 #include <map>
 #include <string>
 #include <vector>
@@ -11,6 +12,7 @@ struct Placement {
     DirectX::XMFLOAT3 position{}, half{};
     DirectX::XMFLOAT4 rotation{0, 0, 0, 1};
     float travel = 0;
+    std::array<std::string,2> route{};
 };
 
 struct RoomMap {

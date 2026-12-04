@@ -17,8 +17,12 @@ class PhysicsRoom {
 public:
     explicit PhysicsRoom(const RoomMap& map);
     wi::ecs::Entity addWalker(DirectX::XMFLOAT3 spawnEye);
+    wi::ecs::Entity addCharacter(DirectX::XMFLOAT3 feet);
+    DirectX::XMFLOAT3 characterFeet(wi::ecs::Entity walker);
+    float distanceToDoor(wi::ecs::Entity walker, DirectX::XMFLOAT3 destination);
+    void setWalkerVelocity(wi::ecs::Entity walker, DirectX::XMFLOAT3 velocity);
     void removeWalker(wi::ecs::Entity walker);
-    void walk(wi::ecs::Entity walker, DirectX::XMFLOAT3 direction);
+    void walk(wi::ecs::Entity walker, DirectX::XMFLOAT3 direction, float speed = 3.2f);
     DirectX::XMFLOAT3 walkerEye(wi::ecs::Entity walker);
     float solidDistance(DirectX::XMFLOAT3 eye, DirectX::XMFLOAT3 direction, float maximum) const;
     void step(unsigned doorStep);

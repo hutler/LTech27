@@ -18,7 +18,8 @@ RoomHost::RoomHost(const RoomMap& map, const RoomSave* saved)
         if (p.type == "PickupItem") {
             const auto id = world_.spawn({pickup::ItemKind::Battery, position(p.position)});
             pickups_.push_back({id, p});
-        }
+        } else if (p.type=="PatrolNPC")
+            patrol_.emplace(physics_,map,p,saved && saved->patrol ? &*saved->patrol : nullptr);
     }
     if (saved) {
         std::vector<pickup::EntityId> removed;
@@ -32,6 +33,10 @@ RoomHost::RoomHost(const RoomMap& map, const RoomSave* saved)
         doorActivated_ = saved->doorActivated;
         doorStep_ = saved->doorStep;
         physics_.restore(saved->tick, doorStep_, walker.entity, walker.eye, saved->playerVelocity, saved->box, saved->boxRotation, saved->boxVelocity);
+        if (patrol_) {
+            patrol_->sample(physics_);
+            physics_.setWalkerVelocity(patrol_->body,saved->patrolVelocity);
+        }
     }
 }
 
@@ -83,8 +88,10 @@ void RoomHost::simulate() {
         const float norm = std::max(1.0f, std::hypot(forward, right));
         physics_.walk(walker.entity,{(s*forward + c*right)/norm, 0, (c*forward - s*right)/norm});
     }
+    if (patrol_) patrol_->steer(physics_);
     if (doorActivated_ && doorStep_ < doorTravelTicks) ++doorStep_;
     physics_.step(doorStep_);
+    if (patrol_) patrol_->sample(physics_);
     for (auto& [id, walker] : walkers_) {
         if (!walker.entity) continue;
         walker.eye = physics_.walkerEye(walker.entity);
@@ -137,6 +144,10 @@ RoomSave RoomHost::captureSave() {
     s.box = pose.box; s.boxRotation = pose.boxRotation; s.boxVelocity = physics_.boxVelocity();
     s.inventory = world_.inventory(localPlayer);
     s.worldRevision = world_.view().revision;
+    if (patrol_) {
+        s.patrol=patrol_->state;
+        s.patrolVelocity=physics_.walkerVelocity(patrol_->body);
+    }
     for (const auto& binding : pickups_) s.available.emplace(binding.placement.guid, world_.available(binding.id));
     return s;
 }

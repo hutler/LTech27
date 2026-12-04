@@ -34,6 +34,7 @@ public:
     pickup::Dispatch use(pickup::ConnectionId peer, pickup::PickupRequest request);
     pickup::WorldView snapshot() const { return world_.view(); }
     const auto& pickups() const { return pickups_; }
+    const PatrolView* patrol() const { return patrol_ ? &patrol_->state : nullptr; }
     DirectX::XMFLOAT3 eye(pickup::PlayerId p = 1) const { return walkers_.at(p).eye; }
     DirectX::XMFLOAT3 aim(pickup::PlayerId p = 1) const { return walkers_.at(p).aim; }
     unsigned ticks() const { return physics_.ticks(); }
@@ -45,6 +46,7 @@ private:
     pickup::World world_;
     pickup::Server server_;
     std::vector<PickupBinding> pickups_;
+    std::optional<Patrol> patrol_;
     std::string doorGuid_, boxGuid_;
     unsigned doorStep_ = 0;
     bool doorActivated_ = false;

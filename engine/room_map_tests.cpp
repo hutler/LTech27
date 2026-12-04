@@ -26,7 +26,7 @@ void compareExports(const room::RoomMap& before, const room::RoomMap& after) {
         const auto& other = *it->second;
         const auto q = XMLoadFloat4(&p.rotation), r = XMLoadFloat4(&other.rotation);
         if (p.type != other.type || p.name != other.name || p.definition != other.definition ||
-            p.shape != other.shape || p.travel != other.travel ||
+            p.shape != other.shape || p.travel != other.travel || p.route != other.route ||
             !XMVector3NearEqual(XMLoadFloat3(&p.position), XMLoadFloat3(&other.position), epsilon) ||
             !XMVector3NearEqual(XMLoadFloat3(&p.half), XMLoadFloat3(&other.half), epsilon) ||
             !(XMVector4NearEqual(q, r, epsilon) || XMVector4NearEqual(q, XMVectorNegate(r), epsilon)))
@@ -54,6 +54,9 @@ int main(int argc, char** argv) {
         map.objects.push_back(duplicate);
         expectError([&] { map.validate(); }, "Cloned battery", "Battery pickup");
         map.objects.pop_back();
+        auto badRoute=map;
+        for (auto& obj:badRoute.objects) if (obj.type=="PatrolNPC") obj.route[0]=item.guid;
+        expectError([&] { badRoute.validate(); },map.first("PatrolNPC").name,"missing patrol waypoint");
         for (auto& obj : map.objects) if (obj.type == "PickupItem") obj.definition = "missing.v9";
         expectError([&] { map.validate(); }, "Battery pickup", "missing.v9");
 

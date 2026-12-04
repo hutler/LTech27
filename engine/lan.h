@@ -11,6 +11,7 @@ struct Frame {
     std::set<std::string> available;
     DirectX::XMFLOAT3 eye{}, aim{};
     room::Pose pose{};
+    std::optional<room::PatrolView> patrol;
     std::map<unsigned, DirectX::XMFLOAT3> players;
 };
 

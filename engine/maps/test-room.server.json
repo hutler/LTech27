@@ -189,6 +189,67 @@
         1.0
       ],
       "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "shape": "character_capsule"
+      },
+      "guid": "ab34df15-bdbf-4188-936d-8492e78b9e3b",
+      "name": "Patrol robot",
+      "position": [
+        0.0,
+        0.0,
+        4.199999809265137
+      ],
+      "rotation": [
+        0.0,
+        1.0,
+        0.0,
+        -6.229854676575997e-08
+      ],
+      "route": [
+        "ee2bc197-925a-4f01-a3fa-f221649f1a02",
+        "fc38a1cc-75e1-483d-aa7a-f6b29370f028"
+      ],
+      "type": "PatrolNPC"
+    },
+    {
+      "collision": {
+        "shape": "none"
+      },
+      "guid": "ee2bc197-925a-4f01-a3fa-f221649f1a02",
+      "name": "Patrol point - entrance",
+      "position": [
+        0.0,
+        0.0,
+        -0.4000000059604645
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "PatrolPoint"
+    },
+    {
+      "collision": {
+        "shape": "none"
+      },
+      "guid": "fc38a1cc-75e1-483d-aa7a-f6b29370f028",
+      "name": "Patrol point - rear",
+      "position": [
+        0.0,
+        0.0,
+        4.199999809265137
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "PatrolPoint"
     }
   ],
   "version": 1

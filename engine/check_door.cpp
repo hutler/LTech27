@@ -21,6 +21,32 @@ void checkForty(room::RoomHost& host, const room::RoomMap& map) {
         require(!host.rayHitsDoor(x + side*(d.half.x+0.04f)), "ray hit outside the expected door bounds");
     }
 }
+unsigned verifyPatrolCrossing(room::RoomHost& host,const room::RoomMap& map,bool checkReturn) {
+    const auto& gate=map.first("Door");
+    const auto& actor=map.first("PatrolNPC");
+    const auto* npc=host.patrol();
+    require(npc && npc->target==actor.route[0] && npc->mode==room::PatrolMode::WaitingForDoor,"NPC did not wait for door");
+    const float waitingZ=npc->feet.z;
+    unsigned release=0;
+    bool crossed=false, reversed=false;
+    for (unsigned i=0;i<620;++i) {
+        const auto previous=host.pose().door;
+        host.step(toward(host,gate.position,0));
+        if (!release && npc->mode==room::PatrolMode::Walking) {
+            release=host.doorStep();
+            require(previous.x-gate.half.x >= npc->feet.x+0.30f-0.002f,"NPC moved before capsule fit");
+            if (!checkReturn) return release;
+        }
+        if (!release) require(std::abs(npc->feet.z-waitingZ)<0.002f,"waiting NPC drifted");
+        crossed |= release && npc->feet.z<gate.position.z-gate.half.z-0.30f;
+        reversed |= crossed && npc->target==actor.route[1];
+        if (reversed && npc->target==actor.route[0] && npc->feet.z>gate.position.z+1) {
+            std::printf("PASS patrol resumed at door step %u; crossed and returned to rear waypoint\n",release);
+            return release;
+        }
+    }
+    throw std::runtime_error("Patrol failed to finish route through the open door");
+}
 }
 
 void checkDoorSave(const room::RoomMap& map, const std::filesystem::path& path, bool load) {
@@ -29,6 +55,19 @@ void checkDoorSave(const room::RoomMap& map, const std::filesystem::path& path, 
         const auto saved = room::readSave(path,map);
         room::RoomHost host(map,&saved);
         checkForty(host,map); // no simulation tick between creation and this broadphase check
+        if (saved.patrol) {
+            const auto* restored=host.patrol();
+            const auto& n=*saved.patrol;
+            require(restored && n.guid==restored->guid && n.target==restored->target && n.mode==restored->mode &&
+                std::abs(n.yaw-restored->yaw)<0.0001f && DirectX::XMVector3NearEqual(DirectX::XMLoadFloat3(&n.feet),
+                    DirectX::XMLoadFloat3(&restored->feet),DirectX::XMVectorReplicate(0.0001f)),
+                "NPC pose, state or next waypoint changed on load");
+        } else {
+            const auto* npc=host.patrol();
+            const auto& spawn=map.first("PatrolNPC");
+            require(npc && npc->target==spawn.route[0] && std::abs(npc->feet.z-spawn.position.z)<0.0001f,
+                "legacy save did not initialize new NPC at authored spawn");
+        }
         const auto joined = host.join();
         pickup::Client client(joined.initial);
         require(client.hudCount(pickup::ItemKind::Battery) == 1 && client.sounds().empty(), "bad initial inventory or historical FX");
@@ -40,6 +79,15 @@ void checkDoorSave(const room::RoomMap& map, const std::filesystem::path& path, 
                 std::abs(host.pose().door.x - (door.x + map.first("Door").travel*49/120)) < 0.0001f,
                 "opening did not resume on the next tick");
         std::puts("PASS fresh process: 48/120, x=0.96, four edge rays, batteries=1, pickup absent, no FX; next step=49");
+        if (saved.patrol) {
+            const auto release=verifyPatrolCrossing(host,map,true);
+            auto wider=map;
+            for (auto& obj:wider.objects) if (obj.type=="Door") obj.half.x+=0.20f;
+            room::RoomHost altered(wider,&saved);
+            const auto delayed=verifyPatrolCrossing(altered,wider,false);
+            require(delayed>=release+8,"wider panel did not delay capsule clearance");
+            std::printf("PASS wider physical panel delayed release to step %u\n",delayed);
+        }
         return;
     }
     room::RoomHost host(map);
@@ -48,6 +96,8 @@ void checkDoorSave(const room::RoomMap& map, const std::filesystem::path& path, 
     require(host.doorInReach() && !host.openDoor(peer), "empty inventory opened the door or door unreachable");
     for (int i=0; i<250; ++i) host.step(toward(host,door,0));
     require(!host.doorActivated() && host.doorStep()==0 && host.rayHitsDoor(door.x), "door opened on a timer");
+    require(host.patrol() && host.patrol()->mode==room::PatrolMode::WaitingForDoor &&
+        host.patrol()->feet.z>door.z+0.46f,"patrol crossed closed panel");
     auto item = map.first("PickupItem").position;
     for (unsigned i=0; i<240 && !host.focus(); ++i) host.step(toward(host,item,1));
     require(host.use(peer,{1,host.focus()}).toRequester.status==pickup::PickupStatus::Collected, "failed to get battery");
@@ -57,6 +107,8 @@ void checkDoorSave(const room::RoomMap& map, const std::filesystem::path& path, 
     for (unsigned i=0; i<room::doorCheckpointTick; ++i) host.step(toward(host,door,0));
     require(!host.openDoor(peer), "repeated E restarted opening");
     checkForty(host,map);
+    require(!host.rayHitsDoor(door.x) && host.patrol()->mode==room::PatrolMode::WaitingForDoor,
+        "40% opening should clear a center ray but still block the patrol capsule");
     room::writeSave(host.captureSave(),path);
     std::puts("PASS wrote authorized door at 48/120, x=0.96");
 }
