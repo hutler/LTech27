@@ -38,11 +38,13 @@ void RoomMap::validate() const {
         ++counts[p.type];
         if (p.type != "SpawnPoint" && p.type != "PickupItem" && p.type != "Door" &&
             p.type != "StaticBox" && p.type != "DynamicBox" && p.type != "PatrolNPC" &&
-            p.type != "PatrolPoint") fail("unknown game.type " + p.type);
-        const auto shape = p.type == "SpawnPoint" || p.type == "PatrolPoint" ? "none" :
+            p.type != "PatrolPoint" && p.type!="EnemySpawn") fail("unknown game.type " + p.type);
+        const auto shape = p.type == "SpawnPoint" || p.type == "PatrolPoint" || p.type=="EnemySpawn" ? "none" :
             p.type == "PatrolNPC" ? "character_capsule" : p.type == "PickupItem" ? "trigger_box" : "box";
         if (p.shape != shape) fail("invalid collision shape " + p.shape);
         if (p.type == "PickupItem" && p.definition != "battery.v1") fail("unknown pickup definition " + p.definition);
+        if (p.type=="EnemySpawn" && p.definition!="grunt" && p.definition!="ogre" && p.definition!="shambler")
+            fail("unknown enemy definition "+p.definition);
         if (p.type == "Door" && (!std::isfinite(p.travel) || p.travel <= 0)) fail("invalid door travel");
         if (!std::isfinite(p.position.x) || !std::isfinite(p.position.y) || !std::isfinite(p.position.z))
             fail("non-finite position");
@@ -156,7 +158,7 @@ RoomMap readManifest(const std::filesystem::path& path) {
                 if (!route.is_array() || route.size()!=2) throw std::runtime_error("expected two patrol waypoints");
                 p.route = route.get<std::array<std::string,2>>();
             }
-            if (p.type == "PickupItem") p.definition = j.at("definition");
+            if (p.type == "PickupItem" || p.type=="EnemySpawn") p.definition = j.at("definition");
             if (p.type == "Door") p.travel = j.at("travelX");
         } catch (const std::exception& e) { throw std::runtime_error(p.name + ": " + e.what()); }
         map.objects.push_back(std::move(p));
@@ -175,7 +177,7 @@ void writeManifest(const RoomMap& map, const std::filesystem::path& path) {
             {"collision",{{"shape",p.shape}}}};
         if (p.shape == "box" || p.shape == "trigger_box") j["collision"]["halfExtents"] = {p.half.x,p.half.y,p.half.z};
         if (p.type == "PatrolNPC") j["route"] = p.route;
-        if (p.type == "PickupItem") j["definition"] = p.definition;
+        if (p.type == "PickupItem" || p.type=="EnemySpawn") j["definition"] = p.definition;
         if (p.type == "Door") j["travelX"] = p.travel;
         doc["objects"].push_back(std::move(j));
     }

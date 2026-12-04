@@ -1,5 +1,9 @@
 #include "room_hud.h"
 
+namespace {
+constexpr const wchar_t* weaponNames[] = {L"Шотган", L"Нейлган", L"Гранатомёт", L"Ракетница"};
+}
+
 void RoomHud::load(wi::RenderPath3D& path, const std::filesystem::path& audioPath) {
     for (auto* label : {&inventory_, &reticle_, &prompt_, &controls_}) {
         label->params.shadowColor = wi::Color(10,18,22,245);
@@ -10,6 +14,9 @@ void RoomHud::load(wi::RenderPath3D& path, const std::filesystem::path& audioPat
     inventory_.params.size = 23;
     inventory_.params.posX = 22;
     inventory_.params.posY = 16;
+    // Queue HUD glyphs before the first changing counter or newly equipped weapon is drawn.
+    wi::font::TextSize(L"HP 0123456789 Волна Фраги", inventory_.params);
+    for (const auto* name : weaponNames) wi::font::TextSize(name, inventory_.params);
     reticle_.SetText(L"+");
     reticle_.params.size = 22;
     reticle_.params.h_align = reticle_.params.v_align = wi::font::WIFALIGN_CENTER;
@@ -44,6 +51,18 @@ void RoomHud::update(const wi::Canvas& canvas, unsigned batteries, bool pickup, 
 }
 
 void RoomHud::stopPickup() { if (voice_.IsValid()) wi::audio::Stop(&voice_); }
+
+void RoomHud::arenaStatus(const arena::Frame& frame,bool paused) {
+    const auto& p=frame.self;
+    const size_t slot=static_cast<size_t>(p.weapon);
+    inventory_.SetText(L"HP "+std::to_wstring(p.hp)+L"    "+weaponNames[slot]+L"  "+std::to_wstring(p.ammo.at(slot))+
+        L"    Волна "+std::to_wstring(frame.wave)+L"    Фраги "+std::to_wstring(p.frags));
+    if(!p.hp) {
+        prompt_.SetHidden(false);prompt_.SetText(L"Возрождение через "+std::to_wstring((p.respawnIn+59)/60));
+        reticle_.SetHidden();
+    }
+    controls_.SetText(paused ? L"P — продолжить" : L"WASD — движение    Пробел — прыжок    1–4 — оружие    ЛКМ — огонь    P — пауза / курсор");
+}
 
 void RoomHud::playPickup(DirectX::XMFLOAT3 emitter, DirectX::XMFLOAT3 eye, DirectX::XMFLOAT3 look) {
     if (!voice_.IsValid()) return;

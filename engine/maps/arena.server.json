@@ -1,0 +1,687 @@
+{
+  "format": "ltech.room",
+  "objects": [
+    {
+      "collision": {
+        "halfExtents": [
+          14.0,
+          0.550000011920929,
+          16.0
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000001",
+      "name": "Foundry floor",
+      "position": [
+        0.0,
+        -0.550000011920929,
+        0.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          0.4000000059604645,
+          2.4000000953674316,
+          16.0
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000002",
+      "name": "West wall",
+      "position": [
+        -14.0,
+        2.4000000953674316,
+        0.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          0.4000000059604645,
+          2.4000000953674316,
+          16.0
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000003",
+      "name": "East wall",
+      "position": [
+        14.0,
+        2.4000000953674316,
+        0.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          14.0,
+          2.4000000953674316,
+          0.4000000059604645
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000004",
+      "name": "Front wall",
+      "position": [
+        0.0,
+        2.4000000953674316,
+        -16.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          14.0,
+          2.4000000953674316,
+          0.4000000059604645
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000005",
+      "name": "Rear wall",
+      "position": [
+        0.0,
+        2.4000000953674316,
+        16.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          2.0,
+          0.6299999952316284,
+          3.799999952316284
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000006",
+      "name": "Raised gallery",
+      "position": [
+        -7.0,
+        0.6299999952316284,
+        4.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          1.350000023841858,
+          0.125,
+          0.2800000011920929
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000007",
+      "name": "Gallery stair",
+      "position": [
+        -7.0,
+        0.125,
+        -1.7000000476837158
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          1.350000023841858,
+          0.25,
+          0.2800000011920929
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000008",
+      "name": "Gallery stair",
+      "position": [
+        -7.0,
+        0.25,
+        -1.1600000858306885
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          1.350000023841858,
+          0.375,
+          0.2800000011920929
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000009",
+      "name": "Gallery stair",
+      "position": [
+        -7.0,
+        0.375,
+        -0.6200000047683716
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          1.350000023841858,
+          0.5,
+          0.2800000011920929
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-00000000000a",
+      "name": "Gallery stair",
+      "position": [
+        -7.0,
+        0.5,
+        -0.07999992370605469
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          0.800000011920929,
+          2.700000047683716,
+          0.800000011920929
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-00000000000b",
+      "name": "Pillar",
+      "position": [
+        -7.0,
+        2.700000047683716,
+        9.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          1.25,
+          1.0499999523162842,
+          0.6000000238418579
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-00000000000c",
+      "name": "Barricade",
+      "position": [
+        -7.0,
+        1.0499999523162842,
+        -7.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          2.0,
+          0.6299999952316284,
+          3.799999952316284
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-00000000000d",
+      "name": "Raised gallery",
+      "position": [
+        7.0,
+        0.6299999952316284,
+        4.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          1.350000023841858,
+          0.125,
+          0.2800000011920929
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-00000000000e",
+      "name": "Gallery stair",
+      "position": [
+        7.0,
+        0.125,
+        -1.7000000476837158
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          1.350000023841858,
+          0.25,
+          0.2800000011920929
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-00000000000f",
+      "name": "Gallery stair",
+      "position": [
+        7.0,
+        0.25,
+        -1.1600000858306885
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          1.350000023841858,
+          0.375,
+          0.2800000011920929
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000010",
+      "name": "Gallery stair",
+      "position": [
+        7.0,
+        0.375,
+        -0.6200000047683716
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          1.350000023841858,
+          0.5,
+          0.2800000011920929
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000011",
+      "name": "Gallery stair",
+      "position": [
+        7.0,
+        0.5,
+        -0.07999992370605469
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          0.800000011920929,
+          2.700000047683716,
+          0.800000011920929
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000012",
+      "name": "Pillar",
+      "position": [
+        7.0,
+        2.700000047683716,
+        9.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          1.25,
+          1.0499999523162842,
+          0.6000000238418579
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000013",
+      "name": "Barricade",
+      "position": [
+        7.0,
+        1.0499999523162842,
+        -7.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          0.44999998807907104,
+          1.600000023841858,
+          0.46000000834465027
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000014",
+      "name": "Gate pier",
+      "position": [
+        -2.0,
+        1.600000023841858,
+        12.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          0.44999998807907104,
+          1.600000023841858,
+          0.46000000834465027
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000015",
+      "name": "Gate pier",
+      "position": [
+        2.0,
+        1.600000023841858,
+        12.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          2.5,
+          0.25,
+          0.46000000834465027
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000016",
+      "name": "Gate lintel",
+      "position": [
+        0.0,
+        3.4000000953674316,
+        12.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "StaticBox"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          1.600000023841858,
+          1.5,
+          0.25
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000017",
+      "name": "Gallery gate",
+      "position": [
+        0.0,
+        1.5,
+        12.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "travelX": 4.0,
+      "type": "Door"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          0.25999999046325684,
+          0.44999998807907104,
+          0.25999999046325684
+        ],
+        "shape": "trigger_box"
+      },
+      "definition": "battery.v1",
+      "guid": "d68801ab-4868-4660-94c3-000000000018",
+      "name": "Supply cell",
+      "position": [
+        3.0,
+        0.44999998807907104,
+        -8.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "PickupItem"
+    },
+    {
+      "collision": {
+        "halfExtents": [
+          0.800000011920929,
+          0.800000011920929,
+          0.800000011920929
+        ],
+        "shape": "box"
+      },
+      "guid": "d68801ab-4868-4660-94c3-000000000019",
+      "name": "Metal crate",
+      "position": [
+        -10.0,
+        1.0,
+        -1.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "DynamicBox"
+    },
+    {
+      "collision": {
+        "shape": "none"
+      },
+      "guid": "d68801ab-4868-4660-94c3-00000000001a",
+      "name": "Player start",
+      "position": [
+        0.0,
+        1.75,
+        -12.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "SpawnPoint"
+    },
+    {
+      "collision": {
+        "shape": "none"
+      },
+      "definition": "grunt",
+      "guid": "d68801ab-4868-4660-94c3-00000000001b",
+      "name": "Grunt start",
+      "position": [
+        -3.0,
+        0.0,
+        -1.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "EnemySpawn"
+    },
+    {
+      "collision": {
+        "shape": "none"
+      },
+      "definition": "ogre",
+      "guid": "d68801ab-4868-4660-94c3-00000000001c",
+      "name": "Ogre start",
+      "position": [
+        6.0,
+        1.2699999809265137,
+        4.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "EnemySpawn"
+    },
+    {
+      "collision": {
+        "shape": "none"
+      },
+      "definition": "shambler",
+      "guid": "d68801ab-4868-4660-94c3-00000000001d",
+      "name": "Shambler start",
+      "position": [
+        -5.0,
+        0.0,
+        10.0
+      ],
+      "rotation": [
+        -0.0,
+        0.0,
+        -0.0,
+        1.0
+      ],
+      "type": "EnemySpawn"
+    }
+  ],
+  "version": 1
+}

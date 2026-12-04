@@ -45,7 +45,7 @@ wi::ecs::Entity PhysicsRoom::addWalker(XMFLOAT3 spawnEye) {
     return addCharacter(spawnEye);
 }
 
-wi::ecs::Entity PhysicsRoom::addCharacter(XMFLOAT3 feet) {
+wi::ecs::Entity PhysicsRoom::addCharacter(XMFLOAT3 feet,float radius,float halfCylinder) {
     const auto walker = wi::ecs::CreateEntity();
     spawnFeet_.emplace(walker, feet);
     auto& t = scene_.transforms.Create(walker);
@@ -53,8 +53,8 @@ wi::ecs::Entity PhysicsRoom::addCharacter(XMFLOAT3 feet) {
     t.UpdateTransform();
     auto& body = scene_.rigidbodies.Create(walker);
     body.shape = RigidBodyPhysicsComponent::CAPSULE;
-    body.capsule.radius = 0.30f;
-    body.capsule.height = 0.63f; // Jolt cylinder half-height, total capsule height 1.86 m.
+    body.capsule.radius = radius;
+    body.capsule.height = halfCylinder;
     body.mass = 75;
     body.SetCharacterPhysics();
     body.SetDisableDeactivation(true);
@@ -78,13 +78,25 @@ XMFLOAT3 PhysicsRoom::walkerEye(wi::ecs::Entity walker) {
 XMFLOAT3 PhysicsRoom::characterFeet(wi::ecs::Entity walker) {
     auto& body = *scene_.rigidbodies.GetComponent(walker);
     const auto spawnFeet = spawnFeet_.at(walker);
-    auto feet = ticks_ ? wi::physics::GetPosition(body) : spawnFeet;
+    auto feet = body.physicsobject ? wi::physics::GetPosition(body) : spawnFeet;
     if (feet.y < spawnFeet.y - 5) {
         wi::physics::SetPosition(body, spawnFeet);
         wi::physics::SetLinearVelocity(body, {});
         feet = spawnFeet;
     }
     return feet;
+}
+bool PhysicsRoom::grounded(wi::ecs::Entity body) {
+    return wi::physics::GetCharacterGroundState(*scene_.rigidbodies.GetComponent(body))==wi::physics::CharacterGroundStates::OnGround;
+}
+PhysicsRoom::Hit PhysicsRoom::trace(XMFLOAT3 start,XMFLOAT3 end) const {
+    using namespace DirectX;
+    const auto delta=XMLoadFloat3(&end)-XMLoadFloat3(&start);
+    const float distance=XMVectorGetX(XMVector3Length(delta));
+    if(distance<0.00001f || !ticks_) return {};
+    XMFLOAT3 direction; XMStoreFloat3(&direction,delta/distance);
+    const auto hit=wi::physics::Intersects(scene_,wi::primitive::Ray(start,direction,0,distance));
+    return {hit.entity,hit.position,hit.normal};
 }
 
 float PhysicsRoom::distanceToDoor(wi::ecs::Entity walker, XMFLOAT3 destination) {

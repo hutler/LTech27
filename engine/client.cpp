@@ -1,6 +1,8 @@
 #include "WickedEngine.h"
 #include "room_host.h"
 #include "room_hud.h"
+#include "arena_view.h"
+#include "check_arena_client.h"
 #include "lan.h"
 #include "check_lan.h"
 #include <shellapi.h>
@@ -24,6 +26,14 @@ public:
     wi::RenderPath3D path;
     std::unique_ptr<room::RoomHost> host;
     std::string endpoint;
+    bool arenaMode=false;
+    arena::Command combat{};
+    ArenaView arenaView;
+    std::unique_ptr<ArenaPlaythrough> arenaTest;
+    fs::path sceneFile() const { return directory/(arenaMode?"maps/arena.wiscene":"maps/test-room.wiscene"); }
+    arena::Command combatInput() const {
+        auto c=combat; c.fire=!paused && (keys[VK_LBUTTON] || keys['F']); return c;
+    }
     std::unique_ptr<lan::Client> network;
     std::map<unsigned,wi::ecs::Entity> avatars;
     std::unique_ptr<LanPlaythrough> lanTest;
@@ -125,7 +135,7 @@ public:
 
     void loadRoom(const fs::path& saveFile = {}) {
         auto scene = std::make_unique<Scene>();
-        room::readScene(*scene, directory / "maps/test-room.wiscene");
+        room::readScene(*scene,sceneFile());
         auto bindings = room::inspectScene(*scene);
         const auto& map = bindings.map;
         std::optional<room::RoomSave> saved;
@@ -170,12 +180,13 @@ public:
         wi::initializer::WaitForInitializationsToFinish();
         wi::physics::SetFrameRate(room::tickRate);
         wi::physics::SetInterpolationEnabled(false);
+        if (arenaTest) alwaysactive = true;
         if (endpoint.empty()) loadRoom();
         else {
             alwaysactive=true;
-            network=std::make_unique<lan::Client>(endpoint,lanTest!=nullptr);
+            network=std::make_unique<lan::Client>(endpoint,lanTest!=nullptr || arenaTest!=nullptr,arenaMode);
             visualScene=std::make_unique<Scene>();
-            room::readScene(*visualScene,directory/"maps/test-room.wiscene");
+            room::readScene(*visualScene,sceneFile());
             placements=room::inspectScene(*visualScene);
             path.scene=visualScene.get();
             const auto& crate=placements.map.first("DynamicBox");
@@ -186,6 +197,7 @@ public:
             presentPatrol(nullptr);
         }
 
+        if(arenaMode) arenaView.load(*path.scene);
         path.init(canvas);
         path.Load();
         hud.load(path, directory / "audio/battery.wav");
@@ -199,7 +211,12 @@ public:
     void key(unsigned code, bool down, bool repeat = false) {
         if (code >= keys.size()) return;
         if (down && !keys[code] && !repeat) {
-            if (code == VK_SPACE) paused = !paused;
+            if (code == (arenaMode ? 'P' : VK_SPACE)) paused = !paused;
+            if(arenaMode && !paused){
+                if(code>='1' && code<='4')combat.weapon=static_cast<arena::Weapon>(code-'1');
+                if(code==VK_SPACE)++combat.jump;
+                if(code==VK_LBUTTON || code=='F')++combat.press;
+            }
             if (network) {
                 if (code==VK_F9) { network->reconnect(); shownTick=0; hud.stopPickup(); }
                 if (code=='E' && !paused && network->frame()) {
@@ -209,9 +226,9 @@ public:
                 keys[code]=down;
                 return;
             }
-            if (code == VK_F5) fileAction = FileAction::Save;
-            if (code == VK_F8) fileAction = FileAction::LoadCheckpoint;
-            if (code == VK_F9) fileAction = FileAction::LoadQuick;
+            if (!arenaMode && code == VK_F5) fileAction = FileAction::Save;
+            if (!arenaMode && code == VK_F8) fileAction = FileAction::LoadCheckpoint;
+            if (!arenaMode && code == VK_F9) fileAction = FileAction::LoadQuick;
             if (code == 'E' && !paused && replica) {
                 if (doorFocused) doorRequested = true;
                 else if (auto request = replica->pressUse(focused)) requests.push_back(*request);
@@ -300,18 +317,41 @@ public:
         if (reload) attemptedReload = true;
     }
 
+    lan::Frame localArenaTestFrame() const {
+        lan::Frame frame;
+        frame.tick = host->ticks();
+        frame.player = 1;
+        frame.eye = host->eye();
+        frame.aim = host->aim();
+        frame.players.emplace(frame.player, frame.eye);
+        frame.arena = host->arenaFrame();
+        return frame;
+    }
+
+    void verifyArenaPresentation(const lan::Frame& frame) {
+        if (frame.arena->self.fired >= 3 && frame.arena->self.weapon == arena::Weapon::Nailgun && !arenaTest->evidence)
+            verifyBackBuffer = graphicsDevice->GetBackBuffer(&swapChain);
+        if (arenaTest->presented(frame, arenaView.matches(*path.scene, *frame.arena), hud.inventoryText()))
+            PostQuitMessage(0);
+    }
+
     void gameplayTick() {
         if (verifyHz) verificationKeys();
         constexpr float turnStep = 1.8f / room::tickRate;
         yaw = std::remainder(yaw + turnStep * (keys[VK_RIGHT] - keys[VK_LEFT]), XM_2PI);
         pitch = std::clamp(pitch + turnStep * (keys[VK_UP] - keys[VK_DOWN]), -1.50f, 1.50f);
         const unsigned priorStep = host->doorStep();
-        host->step({float(keys['W']-keys['S']), float(keys['D']-keys['A']), yaw, pitch});
+        room::WalkInput input{float(keys['W']-keys['S']), float(keys['D']-keys['A']), yaw, pitch, combatInput()};
+        if (arenaTest) {
+            const auto frame = localArenaTestFrame();
+            input = arenaTest->drive(&frame);
+        }
+        host->step(input);
         ++ranTicks;
         for (const auto& request : requests) use(request);
         requests.clear();
         if (std::exchange(doorRequested, false)) host->openDoor(peer);
-        if (priorStep < room::doorCheckpointTick && host->doorStep() == room::doorCheckpointTick) {
+        if (!arenaMode && priorStep < room::doorCheckpointTick && host->doorStep() == room::doorCheckpointTick) {
             const bool saved = saveSlot(true);
             if (verifyHz) savedForty = saved && atForty();
         }
@@ -367,15 +407,16 @@ public:
     }
 
     void updateNetwork(float dt) {
-        captureMouse(!lanTest && !paused && GetForegroundWindow()==window && !IsIconic(window));
+        captureMouse(!lanTest && !arenaTest && !paused && GetForegroundWindow()==window && !IsIconic(window));
         if (lanTest && lanTest->waiting()) { wi::Application::Update(dt); return; }
         if (!paused) {
             const auto delta=wi::input::GetMouseState().delta_position;
             yaw+=1.8f*dt*(keys[VK_RIGHT]-keys[VK_LEFT]) + (captured ? delta.x*0.0025f : 0);
             pitch=std::clamp(pitch+1.8f*dt*(keys[VK_UP]-keys[VK_DOWN])-(captured ? delta.y*0.0025f : 0),-1.5f,1.5f);
         }
-        room::WalkInput walk{paused ? 0.f : float(keys['W']-keys['S']),paused ? 0.f : float(keys['D']-keys['A']),yaw,pitch};
+        room::WalkInput walk{paused ? 0.f : float(keys['W']-keys['S']),paused ? 0.f : float(keys['D']-keys['A']),yaw,pitch,combatInput()};
         if (lanTest) walk=lanTest->drive(*network,placements.map);
+        if (arenaTest) walk=arenaTest->drive(network->frame());
         network->update(walk);
         const auto* f=network->frame();
         if (!f) {
@@ -401,7 +442,8 @@ public:
                 }
             }
             for (auto [id,avatar]:avatars) path.scene->objects.GetComponent(avatar)->SetRenderable(false);
-            for (auto [id,pos]:f->players) if (id!=f->player) {
+            for (auto [id,pos]:f->players) if (id!=f->player && (!f->arena ||
+                std::find(f->arena->alivePlayers.begin(),f->arena->alivePlayers.end(),int(id))!=f->arena->alivePlayers.end())) {
                 auto& avatar=avatars[id];
                 if (!avatar) {
                     avatar=path.scene->Entity_CreateCube("LAN player");
@@ -413,14 +455,16 @@ public:
             }
         }
         path.camera->Eye=f->eye;
-        path.camera->At=lanTest ? f->aim : XMFLOAT3{std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
+        path.camera->At=(lanTest || arenaTest) ? f->aim : XMFLOAT3{std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
         path.camera->UpdateCamera();
         for (auto pos:network->takeSounds()) { ++networkEffects; hud.playPickup(pos,f->eye,path.camera->At); }
         hud.update(canvas,f->batteries,!f->focus.empty(),f->doorFocused,paused,L"LAN    E — использовать    F9 — переподключиться");
+        if(f->arena){arenaView.update(*path.scene,*f->arena,*path.camera,f->tick);hud.arenaStatus(*f->arena,paused);}
         wi::Application::Update(dt);
         if (lanTest && lanTest->presented(*f,path.scene->transforms.GetComponent(door)->GetPosition().x,
             path.scene->objects.GetComponent(placements.entities.at(placements.map.first("PickupItem").guid))->IsRenderable(),
             networkEffects,hud.inventoryText(),patrolModelMatches(f->patrol ? &*f->patrol : nullptr))) PostQuitMessage(0);
+        if (arenaTest && f->arena) verifyArenaPresentation(*f);
     }
 
     void Update(float dt) override {
@@ -432,7 +476,7 @@ public:
         if (statusSeconds <= 0) status.clear();
         // Verification drives presentation at a specified virtual rate, including a short pause.
         const bool pauseStep = verifyHz ? frames >= unsigned(verifyHz) && frames < unsigned(verifyHz + 5) : paused;
-        captureMouse(!verifyHz && !paused && GetForegroundWindow() == window && !IsIconic(window));
+        captureMouse(!verifyHz && !arenaTest && !paused && GetForegroundWindow() == window && !IsIconic(window));
         if (captured) {
             const auto delta = wi::input::GetMouseState().delta_position;
             yaw += delta.x * 0.0025f;
@@ -458,6 +502,7 @@ public:
         focused = pauseStep ? 0 : host->focus();
         doorFocused = !pauseStep && host->doorInReach();
         hud.update(canvas, replica->hudCount(pickup::ItemKind::Battery), focused != 0, doorFocused, pauseStep, status);
+        if(arenaMode){auto frame=host->arenaFrame();arenaView.update(*path.scene,frame,*path.camera,host->ticks());hud.arenaStatus(frame,paused);}
         if (verifyHz && hud.plays()) samplePeak = std::max(samplePeak, hud.playedSamples());
         if (verifyHz && !samePickup && host->ticks() && visuals.count(host->pickups().front().id)) {
             const auto p = path.scene->transforms.GetComponent(pickup)->GetPosition();
@@ -465,6 +510,7 @@ public:
             samePickup = XMVector3NearEqual(XMLoadFloat3(&p), XMLoadFloat3(&authored), XMVectorReplicate(0.0001f));
         }
         wi::Application::Update(dt);
+        if (arenaTest) verifyArenaPresentation(localArenaTestFrame());
         if (verifyHz && restoredFrame) {
             const auto shown = path.scene->transforms.GetComponent(door)->GetPosition();
             auto body = host->pose().door;
@@ -516,6 +562,8 @@ public:
 static LRESULT CALLBACK windowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
     auto* app = reinterpret_cast<Client*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     switch (msg) {
+    case WM_LBUTTONDOWN: if(app) app->key(VK_LBUTTON,true); return 0;
+    case WM_LBUTTONUP: if(app) app->key(VK_LBUTTON,false); return 0;
     case WM_SIZE:
         if (app && w != SIZE_MINIMIZED) app->SetWindow(window);
         return 0;
@@ -550,7 +598,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if (!argv) return 2;
     const std::wstring_view mode=argc>1 ? argv[1] : L"";
-    if (mode==L"--connect" && argc==3) app->endpoint=fs::path(argv[2]).string();
+    if (mode==L"--arena" && (argc==2 || (argc==4 && std::wstring_view(argv[2])==L"--connect"))) {
+        app->arenaMode=true;
+        if(argc==4) app->endpoint=fs::path(argv[3]).string();
+    } else if (mode == L"--verify-arena-solo" && argc == 3) {
+        app->arenaMode = true;
+        fs::create_directories(argv[2]);
+        app->arenaTest = std::make_unique<ArenaPlaythrough>("solo", fs::path(argv[2]));
+    } else if(mode==L"--verify-arena" && argc==5) {
+        app->arenaMode=true;app->endpoint=fs::path(argv[2]).string();
+        app->arenaTest=std::make_unique<ArenaPlaythrough>(fs::path(argv[3]).string(),fs::path(argv[4]));
+    } else if (mode==L"--connect" && argc==3) app->endpoint=fs::path(argv[2]).string();
     else if (mode==L"--verify-lan" && argc==5) {
         app->endpoint=fs::path(argv[2]).string();
         app->lanTest=std::make_unique<LanPlaythrough>(fs::path(argv[3]).string(),fs::path(argv[4]));
@@ -572,12 +630,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.lpszClassName = L"LTechWickedRoom";
     if (!RegisterClassW(&wc)) return 1;
-    HWND window = CreateWindowW(wc.lpszClassName, L"LTech | Wicked physics room", WS_OVERLAPPEDWINDOW,
+    HWND window = CreateWindowW(wc.lpszClassName, app->arenaMode ? L"LTech27 | Foundry Arena" : L"LTech | Wicked physics room", WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT, 960, 600, nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
     app->SetWindow(window);
     SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app.get()));
-    ShowWindow(window, app->verifyHz || app->lanTest ? SW_SHOWNOACTIVATE : show);
+    ShowWindow(window, app->verifyHz || app->lanTest || app->arenaTest ? SW_SHOWNOACTIVATE : show);
     MSG message{};
     // Closing a verification window early leaves the run incomplete.
     int result = app->verifyHz ? 1 : 0;
@@ -595,6 +653,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
                 continue;
             }
             if (app->verifyHz && app->host) app->captureEvidence();
+            if(app->arenaTest && !app->arenaTest->evidence && app->verifyBackBuffer.IsValid()){
+                auto file=app->arenaTest->directory()/(app->arenaTest->role()+".png");
+                app->arenaTest->evidence=wi::helper::saveTextureToFile(app->verifyBackBuffer,file.string());
+                app->verifyBackBuffer={};
+            }
             if (app->verifyHz && app->host && app->ranTicks == room::probeTicks) {
                 result = app->verifyResult();
                 DestroyWindow(window);
@@ -603,5 +666,5 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         }
     }
     wi::jobsystem::ShutDown();
-    return result;
+    return app->arenaTest && !app->arenaTest->passed ? 1 : result;
 }

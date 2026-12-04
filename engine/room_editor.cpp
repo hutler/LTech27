@@ -1,12 +1,15 @@
 // Project commands for the Windows Wicked Editor. Ordinary startup still uses its native entry point.
 #include "stdafx.h"
 #include "room_map.h"
+#include "ModelImporter.h"
+#include "quake_import.h"
 #include <shellapi.h>
 #include <objbase.h>
 #include <filesystem>
 #include <stdexcept>
 
 extern Editor editor;
+void authorArena(wi::scene::Scene&);
 int WINAPI WickedEditorMain(HINSTANCE, HINSTANCE, PWSTR, int);
 namespace fs = std::filesystem;
 using namespace DirectX;
@@ -127,9 +130,16 @@ void CALLBACK runCommand(HWND, UINT, UINT_PTR timer, DWORD) {
         auto& scene = component.GetCurrentScene();
         if (!waitingForFrame) {
             scene.Clear();
-            if (command == L"--create-room") {
+            if (command == L"--create-room" || command == L"--create-arena") {
                 if (fs::exists(destination)) throw std::runtime_error("Creation needs a new filename; export an existing map to keep its GUIDs");
-                author(scene);
+                if (command == L"--create-arena") authorArena(scene); else author(scene);
+            } else if (command == L"--import-quake-glb") {
+                if (source.extension() != ".glb") throw std::runtime_error("Expected a .glb source");
+                wi::resourcemanager::SetMode(wi::resourcemanager::Mode::EMBED_FILE_DATA);
+                component.generalWnd.saveModeComboBox.SetSelectedByUserdataWithoutCallback(
+                    uint64_t(wi::resourcemanager::Mode::EMBED_FILE_DATA));
+                ImportModel_GLTF(source.u8string(),scene);
+                if (scene.meshes.GetCount()==0) throw std::runtime_error("GLB import produced no meshes");
             } else if (command == L"--add-room-patrol") {
                 room::readScene(scene,source);
                 addPatrol(scene);
@@ -148,15 +158,22 @@ void CALLBACK runCommand(HWND, UINT, UINT_PTR timer, DWORD) {
             if (command != L"--export-room") return;
         }
         if (command == L"--resave-room" && component.GetCurrentEditorScene().path != source.u8string()) return;
-        const auto inspected = room::inspectScene(scene);
         if (command == L"--export-room") {
-            room::writeManifest(inspected.map, destination);
+            room::writeManifest(room::inspectScene(scene).map, destination);
         } else {
+            if (command != L"--import-quake-glb") room::inspectScene(scene);
             if (destination.extension() != ".wiscene") throw std::runtime_error("Expected a .wiscene destination");
             const auto temp = destination.parent_path() / (newGuid() + ".wiscene");
             try {
                 component.Save(temp.u8string());
-                const DWORD flags = MOVEFILE_WRITE_THROUGH | (command == L"--create-room" ? 0 : MOVEFILE_REPLACE_EXISTING);
+                if (command == L"--import-quake-glb") {
+                    // This batch process exits after verification. Require resources to reload from the new archive.
+                    wi::resourcemanager::Clear();
+                    Scene reopened;
+                    room::readScene(reopened,temp);
+                    quake_import::verifyScene(scene,reopened);
+                }
+                const DWORD flags = MOVEFILE_WRITE_THROUGH | (command == L"--create-room" || command == L"--create-arena" ? 0 : MOVEFILE_REPLACE_EXISTING);
                 if (!fs::is_regular_file(temp) || !fs::file_size(temp) || !MoveFileExW(temp.c_str(), destination.c_str(), flags))
                     throw std::runtime_error("Cannot publish scene: " + destination.u8string());
             } catch (...) { std::error_code ec; fs::remove(temp, ec); throw; }
@@ -178,12 +195,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
     int count = 0;
     auto argv = CommandLineToArgvW(GetCommandLineW(), &count);
     if (count > 1) command = argv[1];
-    bool batch = command == L"--create-room" || command == L"--resave-room" || command == L"--export-room" || command == L"--add-room-patrol";
+    bool batch = command == L"--create-arena" || command == L"--create-room" || command == L"--resave-room" || command == L"--export-room" || command == L"--add-room-patrol" || command == L"--import-quake-glb";
     bool open = command == L"--open-room";
     if (batch || open) {
-        const bool single = open || command == L"--create-room";
+        const bool single = open || command == L"--create-room" || command == L"--create-arena";
         if (count != (single ? 3 : 4)) { LocalFree(argv); return 2; }
-        if (command != L"--create-room") source = fs::absolute(argv[2]);
+        if (command != L"--create-room" && command != L"--create-arena") source = fs::absolute(argv[2]);
         if (!open) destination = fs::absolute(argv[single ? 2 : 3]);
         if (!SetTimer(nullptr, 0, 100, runCommand)) { LocalFree(argv); return 1; }
     }

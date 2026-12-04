@@ -1,5 +1,6 @@
 #pragma once
 #include "lan.h"
+#include "room_map.h"
 
 // Drives actual graphical clients against the dedicated executable during CTest.
 class LanPlaythrough {

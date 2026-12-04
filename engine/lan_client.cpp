@@ -1,9 +1,12 @@
 #include "lan_wire.h"
+#include "types.hpp"
+#include <utility>
 
 namespace lan {
 struct Client::Impl {
     Address server;
     bool impaired;
+    bool arenaMode;
     std::unique_ptr<Socket> socket;
     std::string hello, session, resume, epoch, pending;
     unsigned player = 0, seq = 0, action = 0;
@@ -12,7 +15,7 @@ struct Client::Impl {
     std::vector<DirectX::XMFLOAT3> sounds;
     Clock::time_point lastSent{}, lastReceived{}, lastHello{};
 
-    Impl(const std::string& endpoint, bool loss) : server(address(endpoint)), impaired(loss) { reconnect(); }
+    Impl(const std::string& endpoint, bool loss,bool arena) : server(address(endpoint)), impaired(loss),arenaMode(arena) { reconnect(); }
     void reconnect() {
         socket = std::make_unique<Socket>(address("0.0.0.0:0"), impaired);
         hello = nonce();
@@ -26,8 +29,9 @@ struct Client::Impl {
     }
     void receive(const Json& j) {
         if (j.at("type") == "welcome") {
-            if (j.at("hello") != hello || j.at("map") != "test-room")
+            if (j.at("hello") != hello)
                 return;
+            if (j.at("map") != (arenaMode?"arena":"test-room")) throw std::runtime_error("Server map differs from client mode (--arena)");
             const auto next = j.at("session").get<std::string>();
             if (!session.empty())
                 return;
@@ -61,6 +65,7 @@ struct Client::Impl {
         f.eye = vector(j.at("eye"));
         f.aim = vector(j.at("aim"));
         f.pose = {vector(j.at("box")), vector(j.at("door")), rotation(j.at("boxQ")), rotation(j.at("doorQ"))};
+        if(arenaMode) f.arena=unpackArena(j.at("arena"));
         if (auto it=j.find("patrol"); it!=j.end() && !it->is_null()) {
             room::PatrolView npc;
             npc.guid=it->at("guid"); npc.target=it->at("target");
@@ -101,7 +106,7 @@ struct Client::Impl {
         }
         if (!hadFrame || !frame || now - lastSent < std::chrono::milliseconds(16))
             return;
-        socket->send(server, {{"type", "input"},
+        socket->send(server, {{"type", "input"},{"combat",{int(input.combat.weapon),input.combat.fire,input.combat.press,input.combat.jump}},
                               {"player", player},
                               {"session", session},
                               {"epoch", epoch},
@@ -112,7 +117,7 @@ struct Client::Impl {
         lastSent = now;
     }
 };
-Client::Client(const std::string& addr, bool impaired) : impl_(std::make_unique<Impl>(addr, impaired)) {}
+Client::Client(const std::string& addr, bool impaired,bool arenaMode) : impl_(std::make_unique<Impl>(addr, impaired,arenaMode)) {}
 Client::~Client() = default;
 void Client::update(room::WalkInput input) { impl_->update(input); }
 void Client::interact(const std::string& guid) {

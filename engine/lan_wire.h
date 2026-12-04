@@ -12,6 +12,8 @@
 namespace lan {
 using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
+Json packArena(const arena::Frame&);
+arena::Frame unpackArena(const Json&);
 struct Address {
     sockaddr_in ip{};
     bool operator==(const Address& b) const {

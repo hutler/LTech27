@@ -107,6 +107,7 @@ void Socket::receive(const std::function<void(Address, const Json&)>& handle) {
             if (j.is_object() && j.value("v", 0) == 1)
                 handle(from, j);
         } catch (const Json::exception&) { /* Ignore malformed packets. */
+        } catch (const std::out_of_range&) { /* An arena tag is outside the protocol enum. */
         }
     }
 }

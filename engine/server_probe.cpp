@@ -10,21 +10,24 @@
 using room::headless;
 
 void checkPickup(const room::RoomMap& map);
+void checkArena(const room::RoomMap& map);
 void checkDoorSave(const room::RoomMap&, const std::filesystem::path&, bool load);
 
 int main(int argc, char** argv) {
     if (!headless()) return 1;
     const bool gameplay = argc > 1 && std::string(argv[1]) == "--verify-pickup";
+    const bool arena = argc > 1 && std::string(argv[1]) == "--verify-arena";
     const bool loadDoor = argc > 1 && std::string(argv[1]) == "--load-door";
     const bool door = loadDoor || (argc > 1 && std::string(argv[1]) == "--save-door");
     if (door && argc < 3) return 2;
-    const int pathIndex = door ? 3 : gameplay ? 2 : 1;
+    const int pathIndex = door ? 3 : (gameplay || arena) ? 2 : 1;
     if (argc > pathIndex + 1) return 2;
     namespace fs = std::filesystem;
     room::RoomMap map;
     try {
         const auto bin = fs::u8path(wi::helper::GetExecutablePath()).parent_path();
-        map = room::readManifest(argc > pathIndex ? fs::u8path(argv[pathIndex]) : bin / "maps/test-room.server.json");
+        map = room::readManifest(argc > pathIndex ? fs::u8path(argv[pathIndex]) :
+            bin / (arena ? "maps/arena.server.json" : "maps/test-room.server.json"));
     } catch (const std::exception& e) { std::fprintf(stderr, "%s\n", e.what()); return 1; }
     wi::jobsystem::Initialize(4);
     wi::physics::Initialize();
@@ -32,9 +35,10 @@ int main(int argc, char** argv) {
     wi::physics::SetInterpolationEnabled(false);
 
     bool ok = true;
-    if (gameplay || door) {
+    if (gameplay || door || arena) {
         try {
             if (door) checkDoorSave(map, fs::u8path(argv[2]), loadDoor);
+            else if (arena) checkArena(map);
             else checkPickup(map);
         } catch (const std::exception& e) { std::fprintf(stderr, "%s\n", e.what()); ok = false; }
         wi::jobsystem::ShutDown();

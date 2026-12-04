@@ -1,5 +1,7 @@
 #pragma once
-#include "room_host.h"
+#include "room_protocol.h"
+#include <map>
+#include <optional>
 #include <memory>
 #include <set>
 
@@ -12,12 +14,13 @@ struct Frame {
     DirectX::XMFLOAT3 eye{}, aim{};
     room::Pose pose{};
     std::optional<room::PatrolView> patrol;
+    std::optional<arena::Frame> arena;
     std::map<unsigned, DirectX::XMFLOAT3> players;
 };
 
 class Client {
   public:
-    explicit Client(const std::string& address, bool impaired = false);
+    explicit Client(const std::string& address, bool impaired = false,bool arenaMode=false);
     ~Client();
     void update(room::WalkInput input);
     void interact(const std::string& guid);

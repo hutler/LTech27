@@ -14,6 +14,8 @@ RoomHost::RoomHost(const RoomMap& map, const RoomSave* saved)
       server_(world_), doorGuid_(map.first("Door").guid), boxGuid_(map.first("DynamicBox").guid),
       spawn_(map.first("SpawnPoint")) {
     addPlayer(localPlayer);
+    if(std::any_of(map.objects.begin(),map.objects.end(),[](const Placement& p){return p.type=="EnemySpawn";}))
+        arena_.emplace(physics_,map);
     for (const auto& p : map.objects) {
         if (p.type == "PickupItem") {
             const auto id = world_.spawn({pickup::ItemKind::Battery, position(p.position)});
@@ -58,22 +60,30 @@ void RoomHost::addPlayer(pickup::PlayerId player) {
 }
 
 void RoomHost::suspendPlayer(pickup::PlayerId player) {
+    if(arena_)arena_->detach(int(player));
     auto& w = walkers_.at(player);
     if (w.entity) physics_.removeWalker(w.entity);
     w.entity = wi::ecs::INVALID_ENTITY;
-    w.input.forward = w.input.right = 0;
+    stopInput(player);
 }
 
 void RoomHost::removePlayer(pickup::PlayerId player) {
     suspendPlayer(player);
     walkers_.erase(player);
     world_.removePlayer(player);
+    if(arena_)arena_->forget(int(player));
 }
 
 void RoomHost::setInput(pickup::PlayerId player, WalkInput input) {
     if (!std::isfinite(input.yaw) || !std::isfinite(input.pitch) ||
         !std::isfinite(input.forward) || !std::isfinite(input.right)) input = {};
     walkers_.at(player).input = input;
+}
+
+void RoomHost::stopInput(pickup::PlayerId player) {
+    auto& input = walkers_.at(player).input;
+    input.forward = input.right = 0;
+    input.combat.fire = false;
 }
 
 void RoomHost::simulate() {
@@ -86,12 +96,17 @@ void RoomHost::simulate() {
         const float forward = std::clamp(input.forward, -1.0f, 1.0f);
         const float right = std::clamp(input.right, -1.0f, 1.0f);
         const float norm = std::max(1.0f, std::hypot(forward, right));
-        physics_.walk(walker.entity,{(s*forward + c*right)/norm, 0, (c*forward - s*right)/norm});
+        XMFLOAT3 wish{(s*forward+c*right)/norm,0,(c*forward-s*right)/norm};
+        if(arena_) {
+            arena_->control(int(id),input.combat,walker.aim,wish,input.combat.jump && input.combat.jump!=walker.lastJump);
+            walker.lastJump=input.combat.jump;
+        } else physics_.walk(walker.entity,wish);
     }
     if (patrol_) patrol_->steer(physics_);
     if (doorActivated_ && doorStep_ < doorTravelTicks) ++doorStep_;
     physics_.step(doorStep_);
     if (patrol_) patrol_->sample(physics_);
+    if(arena_) arena_->step();
     for (auto& [id, walker] : walkers_) {
         if (!walker.entity) continue;
         walker.eye = physics_.walkerEye(walker.entity);
@@ -102,6 +117,7 @@ void RoomHost::simulate() {
 void RoomHost::step(WalkInput input) { setInput(localPlayer,input); simulate(); }
 
 pickup::EntityId RoomHost::focus(pickup::PlayerId player) const {
+    if(arena_ && !arena_->alive(int(player)))return 0;
     if (physics_.ticks() == 0) return 0; // the first step registers the solid bodies
     pickup::EntityId target = 0;
     const auto eye_ = eye(player), aim_ = aim(player);
@@ -121,9 +137,20 @@ pickup::EntityId RoomHost::focus(pickup::PlayerId player) const {
     return target;
 }
 
-pickup::OpenConnection RoomHost::join(pickup::PlayerId player) { addPlayer(player); return server_.connect(player); }
+pickup::OpenConnection RoomHost::join(pickup::PlayerId player) {
+    addPlayer(player);
+    if(arena_) {
+        auto spawn=spawn_.position;
+        spawn.x-=float((player-1)%4)*0.8f; spawn.z+=float((player-1)/4)*0.8f;
+        auto& w=walkers_.at(player);
+        arena_->connect(int(player),w.entity,spawn);
+        stopInput(player);
+    }
+    return server_.connect(player);
+}
 
 bool RoomHost::doorInReach(pickup::PlayerId player) const {
+    if(arena_ && !arena_->alive(int(player)))return false;
     return physics_.ticks() && !doorActivated_ && !focus(player) && physics_.lookingAtDoor(eye(player), aim(player), pickup::pickupReach);
 }
 
@@ -135,6 +162,7 @@ bool RoomHost::openDoor(pickup::ConnectionId peer) {
 }
 
 RoomSave RoomHost::captureSave() {
+    if (arena_) throw std::runtime_error("RoomSave supports the test room only");
     if (!ticks()) throw std::runtime_error("Room has not started yet");
     RoomSave s;
     s.doorGuid = doorGuid_; s.boxGuid = boxGuid_;

@@ -1,4 +1,4 @@
-param([string]$Server, [string]$Client, [string]$Scratch)
+param([string]$Server, [string]$Client, [string]$Scratch, [switch]$Arena)
 $ErrorActionPreference = 'Stop'
 $run = Join-Path $Scratch ([Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $run | Out-Null
@@ -19,6 +19,7 @@ try {
     $start.FileName = $Server
     $start.WorkingDirectory = $hostWork
     $start.Arguments = '--listen 127.0.0.1:0 --impaired --check-headless --port-file "' + $portFile + '" --stop-file "' + $stopFile + '"'
+    if ($Arena) { $start.Arguments += ' --arena' }
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
@@ -33,11 +34,13 @@ try {
         Start-Sleep -Milliseconds 50
     }
     $address = '127.0.0.1:' + (Get-Content $portFile)
-    foreach ($role in @('a','b','late')) {
-        $processes += Start-Participant $Client $role @('--verify-lan',$address,$role,$run)
+    $roles=@('a','b','late'); $mode='--verify-lan'; $extension='.patrol'
+    if ($Arena) { $roles=@('a','b'); $mode='--verify-arena'; $extension='.arena' }
+    foreach ($role in $roles) {
+        $processes += Start-Participant $Client $role @($mode,$address,$role,$run)
     }
     $deadline = (Get-Date).AddSeconds(100)
-    foreach ($p in $processes[1..3]) {
+    foreach ($p in $processes[1..($roles.Count)]) {
         while (!$p.HasExited) {
             if ($serverProcess.HasExited -or (Get-Date) -gt $deadline) { throw "LAN test timeout or server exit. $run" }
             Start-Sleep -Milliseconds 100
@@ -46,20 +49,20 @@ try {
     }
     $a=Get-Content (Join-Path $run 'a.passed')
     $b=Get-Content (Join-Path $run 'b.passed')
-    $late=Get-Content (Join-Path $run 'late.passed')
+    if (!$Arena) { $late=Get-Content (Join-Path $run 'late.passed') }
     $traces = @{}
-    foreach ($role in @('a','b','late')) {
+    foreach ($role in $roles) {
         $trace = @{}
-        foreach ($row in Get-Content (Join-Path $run ($role+'.patrol'))) {
+        foreach ($row in Get-Content (Join-Path $run ($role+$extension))) {
             $tick, $state = $row -split ' ',2
             $trace[$tick] = $state
         }
         $traces[$role] = $trace
     }
     $common = 0
-    foreach ($tick in $traces.late.Keys) {
+    foreach ($tick in $traces[$roles[-1]].Keys) {
         if ($traces.a.ContainsKey($tick) -and $traces.b.ContainsKey($tick)) {
-            if ($traces.a[$tick] -ne $traces.b[$tick] -or $traces.a[$tick] -ne $traces.late[$tick]) {
+            if ($traces.a[$tick] -ne $traces.b[$tick] -or (!$Arena -and $traces.a[$tick] -ne $traces.late[$tick])) {
                 throw "NPC differs between clients on server tick $tick"
             }
             ++$common
@@ -67,7 +70,7 @@ try {
     }
     if ($common -lt 2) { throw 'Too few common server ticks to compare the late join' }
     Write-Output "Identical NPC state on $common shared server ticks"
-    if (@(@($a,$b) | Where-Object { $_ -match 'batteries=1' }).Count -ne 1) { throw 'Expected a single winner' }
+    if (!$Arena -and @(@($a,$b) | Where-Object { $_ -match 'batteries=1' }).Count -ne 1) { throw 'Expected a single winner' }
     Set-Content -LiteralPath $stopFile -Value 'stop'
     if (!$serverProcess.WaitForExit(5000) -or $serverProcess.ExitCode -ne 0) { throw 'Dedicated host failed to stop' }
     $log=$hostOutput.Result

@@ -24,38 +24,46 @@ target_link_libraries(room_map PUBLIC WickedEngine)
 target_include_directories(room_map PRIVATE "${donor}/Editor")
 set_property(SOURCE "${donor}/Editor/main_Windows.cpp" TARGET_DIRECTORY Editor
     APPEND PROPERTY COMPILE_DEFINITIONS wWinMain=WickedEditorMain)
-target_sources(Editor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/room_editor.cpp")
+target_sources(Editor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/room_editor.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/arena_map.cpp")
 target_include_directories(Editor PRIVATE "${donor}/Editor")
 target_link_libraries(Editor PRIVATE room_map)
 add_library(room_physics STATIC room_physics.cpp)
-target_link_libraries(room_physics PUBLIC room_map PRIVATE Jolt)
+add_library(game_protocol INTERFACE)
+target_include_directories(game_protocol INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/../game")
+target_link_libraries(room_physics PUBLIC room_map game_protocol PRIVATE Jolt)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../examples/pickup" pickup)
-add_library(room_host STATIC room_host.cpp room_save.cpp patrol.cpp)
+add_library(arena_rules STATIC "../game/arena/world.cpp" "../game/arena/player_controller.cpp"
+    "../game/arena/weapons.cpp" "../game/arena/enemies.cpp" "../game/arena/projectile.cpp")
+target_link_libraries(arena_rules PUBLIC game_protocol)
+add_library(room_host STATIC room_host.cpp room_save.cpp patrol.cpp arena_host.cpp)
 target_include_directories(room_host PRIVATE "${donor}/Editor")
-target_link_libraries(room_host PUBLIC room_physics pickup_core)
-add_executable(ltech_client WIN32 client.cpp room_hud.cpp check_lan.cpp)
-add_library(room_lan STATIC lan_wire.cpp lan_client.cpp)
+target_link_libraries(room_host PUBLIC room_physics pickup_core arena_rules)
+add_executable(ltech_client WIN32 client.cpp room_hud.cpp check_lan.cpp arena_view.cpp check_arena_client.cpp)
+add_library(room_lan STATIC lan_wire.cpp lan_client.cpp arena_wire.cpp)
 target_include_directories(room_lan PRIVATE "${donor}/Editor")
-target_link_libraries(room_lan PUBLIC room_host ws2_32 ole32)
-target_link_libraries(ltech_client PRIVATE room_lan)
+target_link_libraries(room_lan PUBLIC game_protocol PRIVATE pickup_core ws2_32 ole32)
+target_link_libraries(ltech_client PRIVATE room_lan room_host)
 add_executable(ltech_server lan_server.cpp)
 target_include_directories(ltech_server PRIVATE "${donor}/Editor")
-target_link_libraries(ltech_server PRIVATE room_lan)
+target_link_libraries(ltech_server PRIVATE room_lan room_host)
 target_compile_options(ltech_client PRIVATE /utf-8)
-add_executable(ltech_server_probe server_probe.cpp check_pickup.cpp check_door.cpp)
+add_executable(ltech_server_probe server_probe.cpp check_pickup.cpp check_door.cpp check_arena_host.cpp)
 target_link_libraries(ltech_server_probe PRIVATE room_host)
 
-function(package_map app asset)
-    add_custom_target(${app}_map
+function(package_maps target)
+    foreach(asset IN LISTS ARGN)
+        list(APPEND files "${CMAKE_CURRENT_SOURCE_DIR}/maps/${asset}")
+    endforeach()
+    add_custom_target(${target}
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/maps"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/maps/${asset}"
-            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/maps/${asset}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${files} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/maps"
         VERBATIM)
-    add_dependencies(${app} ${app}_map)
 endfunction()
-package_map(ltech_client test-room.wiscene)
-package_map(ltech_server_probe test-room.server.json)
-package_map(ltech_server test-room.server.json)
+package_maps(room_client_maps test-room.wiscene arena.wiscene)
+package_maps(room_server_maps test-room.server.json arena.server.json)
+add_dependencies(ltech_client room_client_maps)
+add_dependencies(ltech_server room_server_maps)
+add_dependencies(ltech_server_probe room_server_maps)
 add_custom_target(room_client_assets
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/audio"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/audio/battery.wav"
@@ -71,7 +79,13 @@ add_custom_command(TARGET ltech_client POST_BUILD
         "${donor}/WickedEngine/shaders" "$<TARGET_FILE_DIR:ltech_client>/shaders"
     VERBATIM)
 enable_testing()
+add_executable(arena_rules_tests "../game/arena/tests.cpp")
+target_link_libraries(arena_rules_tests PRIVATE arena_rules)
+add_test(NAME arena_gameplay_rules COMMAND arena_rules_tests)
+add_test(NAME arena_solo_playthrough COMMAND ltech_client --verify-arena-solo "${CMAKE_BINARY_DIR}/arena-solo")
+set_tests_properties(arena_solo_playthrough PROPERTIES LABELS gpu RESOURCE_LOCK wicked_gpu TIMEOUT 90)
 add_test(NAME headless_physics COMMAND ltech_server_probe)
+add_test(NAME headless_arena_combat COMMAND ltech_server_probe --verify-arena "${CMAKE_CURRENT_SOURCE_DIR}/maps/arena.server.json")
 add_test(NAME headless_room_pickup COMMAND ltech_server_probe --verify-pickup)
 add_test(NAME door_write_40 COMMAND ltech_server_probe --save-door "${CMAKE_BINARY_DIR}/door-test/room.json")
 add_test(NAME door_load_40 COMMAND ltech_server_probe --load-door "${CMAKE_BINARY_DIR}/door-test/room.json")
@@ -94,7 +108,27 @@ foreach(hz IN ITEMS 30 60 144)
     set_tests_properties(room_playthrough_${hz} PROPERTIES LABELS gpu RESOURCE_LOCK wicked_gpu TIMEOUT 180)
 endforeach()
 set_tests_properties(editor_map_roundtrip PROPERTIES RESOURCE_LOCK wicked_gpu)
+add_test(NAME arena_editor_roundtrip COMMAND "${CMAKE_COMMAND}" "-DEDITOR=$<TARGET_FILE:Editor>"
+    "-DCOMPARE=$<TARGET_FILE:room_map_tests>" "-DMAPS=${CMAKE_CURRENT_SOURCE_DIR}/maps" "-DMAP_NAME=arena"
+    "-DSCRATCH=${CMAKE_BINARY_DIR}/arena-roundtrip" -P "${CMAKE_CURRENT_SOURCE_DIR}/test_editor_export.cmake")
+set_tests_properties(arena_editor_roundtrip PROPERTIES LABELS gpu RESOURCE_LOCK wicked_gpu TIMEOUT 240)
+find_program(NODE_EXECUTABLE node)
+if(NODE_EXECUTABLE)
+    execute_process(COMMAND "${NODE_EXECUTABLE}" -p "process.versions.node"
+        OUTPUT_VARIABLE node_version OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
+if(node_version VERSION_GREATER_EQUAL 20)
+    add_test(NAME quake_asset_converters COMMAND "${NODE_EXECUTABLE}" --test
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/quake_assets/test/convert.test.mjs")
+    add_test(NAME quake_editor_import COMMAND "${NODE_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/quake_assets/test/editor-smoke.mjs" "$<TARGET_FILE:Editor>")
+    set_tests_properties(quake_editor_import PROPERTIES LABELS gpu RESOURCE_LOCK wicked_gpu TIMEOUT 250)
+endif()
 add_test(NAME lan_room_playthrough COMMAND powershell -NoProfile -ExecutionPolicy Bypass
     -File "${CMAKE_CURRENT_SOURCE_DIR}/test_lan.ps1" -Server "$<TARGET_FILE:ltech_server>"
     -Client "$<TARGET_FILE:ltech_client>" -Scratch "${CMAKE_BINARY_DIR}/lan-tests")
 set_tests_properties(lan_room_playthrough PROPERTIES LABELS gpu RESOURCE_LOCK wicked_gpu TIMEOUT 150)
+add_test(NAME arena_lan_playthrough COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+    -File "${CMAKE_CURRENT_SOURCE_DIR}/test_lan.ps1" -Server "$<TARGET_FILE:ltech_server>"
+    -Client "$<TARGET_FILE:ltech_client>" -Scratch "${CMAKE_BINARY_DIR}/arena-tests" -Arena)
+set_tests_properties(arena_lan_playthrough PROPERTIES LABELS gpu RESOURCE_LOCK wicked_gpu TIMEOUT 150)

@@ -1,23 +1,17 @@
 #pragma once
 #include "room_map.h"
+#include "room_protocol.h"
 
 namespace room {
-constexpr int tickRate = 60;
 constexpr int probeTicks = 600;
-constexpr unsigned doorTravelTicks = 120;
-constexpr unsigned doorCheckpointTick = doorTravelTicks * 2 / 5;
-
-struct Pose {
-    DirectX::XMFLOAT3 box;
-    DirectX::XMFLOAT3 door;
-    DirectX::XMFLOAT4 boxRotation, doorRotation;
-};
-
 class PhysicsRoom {
 public:
     explicit PhysicsRoom(const RoomMap& map);
     wi::ecs::Entity addWalker(DirectX::XMFLOAT3 spawnEye);
-    wi::ecs::Entity addCharacter(DirectX::XMFLOAT3 feet);
+    wi::ecs::Entity addCharacter(DirectX::XMFLOAT3 feet,float radius=0.30f,float halfCylinder=0.63f);
+    struct Hit { wi::ecs::Entity entity{}; DirectX::XMFLOAT3 point{},normal{}; };
+    Hit trace(DirectX::XMFLOAT3 start,DirectX::XMFLOAT3 end) const;
+    bool grounded(wi::ecs::Entity body);
     DirectX::XMFLOAT3 characterFeet(wi::ecs::Entity walker);
     float distanceToDoor(wi::ecs::Entity walker, DirectX::XMFLOAT3 destination);
     void setWalkerVelocity(wi::ecs::Entity walker, DirectX::XMFLOAT3 velocity);

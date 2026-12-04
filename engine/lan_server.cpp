@@ -1,4 +1,5 @@
 #include "lan_wire.h"
+#include "room_host.h"
 #include "room_headless.h"
 #include "wiPhysics.h"
 #include "wiHelper.h"
@@ -21,7 +22,9 @@ struct Peer {
 };
 class Dedicated {
   public:
-    Dedicated(const RoomMap& map, Address bindTo, bool impaired) : host(map), socket(bindTo, impaired) {}
+    Dedicated(const RoomMap& map, Address bindTo, bool impaired) : host(map), socket(bindTo, impaired) {
+        host.suspendPlayer(1);
+    }
     RoomHost host;
     Socket socket;
     const std::string epoch = nonce();
@@ -49,7 +52,14 @@ class Dedicated {
             const auto target = j.at("target").get<std::string>();
             if (target.size() > 36)
                 return;
-            host.setInput(p.player, {input[0], input[1], input[2], input[3]});
+            room::WalkInput walk{input[0],input[1],input[2],input[3]};
+            if(host.isArena()){
+                const auto& combat=j.at("combat");
+                const int weapon=combat.at(0).get<int>();
+                if(weapon<0 || weapon>3)return;
+                walk.combat={static_cast<arena::Weapon>(weapon),combat.at(1),combat.at(2),combat.at(3)};
+            }
+            host.setInput(p.player,walk);
             p.seq = seq;
             p.lastSeen = host.ticks();
             if (number == p.ack + 1 && p.pending.empty() && !target.empty())
@@ -80,10 +90,7 @@ class Dedicated {
                 ++it;
         }
         for (auto& [id, p] : peers)
-            if (host.ticks() - p.lastSeen == 20) {
-                const auto a = host.aim(id);
-                host.setInput(id, {0, 0, std::atan2(a.x, a.z), std::asin(std::clamp(a.y, -1.f, 1.f))});
-            }
+            if (host.ticks() - p.lastSeen == 20) host.stopInput(id);
         host.simulate();
         for (auto& [id, p] : peers) {
             if (p.pending.empty())
@@ -172,7 +179,7 @@ class Dedicated {
                                 {"resume", p.resume},
                                 {"epoch", epoch},
                                 {"player", p.player},
-                                {"map", "test-room"}});
+                       {"map", host.isArena()?"arena":"test-room"}});
     }
     void state(const Peer& p) {
         const auto pose = host.pose();
@@ -198,7 +205,7 @@ class Dedicated {
         if (const auto* npc=host.patrol())
             patrol={{"guid",npc->guid},{"target",npc->target},{"feet",vector(npc->feet)},{"yaw",npc->yaw},
                     {"mode",npc->mode==room::PatrolMode::Walking ? "Walking" : "WaitingForDoor"}};
-        socket.send(p.address, {{"type", "state"},
+        socket.send(p.address, {{"type", "state"},{"arena",host.isArena()?packArena(host.arenaFrame(p.player)):Json(nullptr)},
                                 {"patrol",patrol},
                                 {"epoch", epoch},
                                 {"session", p.session},
@@ -233,6 +240,7 @@ int main(int argc, char** argv) {
             const std::string flag = argv[i];
             if (flag == "--impaired")
                 impaired = true;
+            else if(flag=="--arena") map=map.parent_path()/"arena.server.json";
             else if (flag == "--check-headless")
                 strictHeadless = true;
             else if (i + 1 == argc)

@@ -1,13 +1,9 @@
 #pragma once
 #include "room_save.h"
 #include "server.hpp"
+#include "arena_host.h"
 
 namespace room {
-struct WalkInput {
-    float forward = 0, right = 0;
-    float yaw = 0, pitch = 0;
-};
-
 struct PickupBinding {
     pickup::EntityId id;
     Placement placement;
@@ -19,6 +15,7 @@ public:
     explicit RoomHost(const RoomMap& map, const RoomSave* saved = nullptr);
     void step(WalkInput input);
     void setInput(pickup::PlayerId player, WalkInput input);
+    void stopInput(pickup::PlayerId player);
     void simulate();
     pickup::EntityId focus(pickup::PlayerId player = 1) const;
     bool doorInReach(pickup::PlayerId player = 1) const;
@@ -35,6 +32,8 @@ public:
     pickup::WorldView snapshot() const { return world_.view(); }
     const auto& pickups() const { return pickups_; }
     const PatrolView* patrol() const { return patrol_ ? &patrol_->state : nullptr; }
+    bool isArena() const { return arena_.has_value(); }
+    arena::Frame arenaFrame(pickup::PlayerId player=1) const { return arena_->view(int(player)); }
     DirectX::XMFLOAT3 eye(pickup::PlayerId p = 1) const { return walkers_.at(p).eye; }
     DirectX::XMFLOAT3 aim(pickup::PlayerId p = 1) const { return walkers_.at(p).aim; }
     unsigned ticks() const { return physics_.ticks(); }
@@ -47,6 +46,7 @@ private:
     pickup::Server server_;
     std::vector<PickupBinding> pickups_;
     std::optional<Patrol> patrol_;
+    std::optional<ArenaHost> arena_;
     std::string doorGuid_, boxGuid_;
     unsigned doorStep_ = 0;
     bool doorActivated_ = false;
@@ -54,6 +54,7 @@ private:
         wi::ecs::Entity entity;
         DirectX::XMFLOAT3 eye, aim;
         WalkInput input;
+        unsigned lastJump=0;
     };
     Placement spawn_;
     std::map<pickup::PlayerId, Walker> walkers_;

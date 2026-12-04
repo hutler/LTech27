@@ -1,5 +1,6 @@
 #pragma once
 #include "WickedEngine.h"
+#include "arena/protocol.h"
 #include <filesystem>
 
 class RoomHud {
@@ -8,6 +9,7 @@ public:
     void update(const wi::Canvas& canvas, unsigned batteries, bool pickup, bool door, bool paused,
         const std::wstring& status);
     void stopPickup();
+    void arenaStatus(const arena::Frame& frame,bool paused);
     void playPickup(DirectX::XMFLOAT3 emitter, DirectX::XMFLOAT3 eye, DirectX::XMFLOAT3 look);
     bool audioReady() const { return voice_.IsValid(); }
     unsigned plays() const { return plays_; }
