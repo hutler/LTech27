@@ -45,20 +45,19 @@ arena::Hit ArenaHost::trace(arena::Vec from, arena::Vec to) {
             if (e == hit.entity)
                 actor = id;
     }
-    return {bool(hit.entity), actor, vec(hit.point), vec(hit.normal)};
+    return {bool(hit.entity), actor, vec(hit.point), vec(hit.normal), hit.entity};
 }
 void ArenaHost::moveEnemy(int id, arena::Vec direction, float speed) {
-    physics_.walk(body(id), pos(direction), speed);
+    if(kinds_.at(id)==arena::Species::Wizard)physics_.setWalkerVelocity(body(id),pos(direction*speed));
+    else physics_.walk(body(id), pos(direction), speed);
 }
 void ArenaHost::place(int id, arena::Vec spawn, arena::Species kind) {
     if (id > 0)
         *players_.at(id) = physics_.addCharacter(pos(spawn));
     else {
-        const float radius = kind == arena::Species::Grunt  ? .34f
-                             : kind == arena::Species::Ogre ? .49f
-                                                            : .64f;
-        const float height = kind == arena::Species::Shambler ? .87f : .63f;
-        enemies_[id] = physics_.addCharacter(pos(spawn), radius, height);
+        const auto& stats=arena::enemyStats(kind);kinds_[id]=kind;
+        enemies_[id]=physics_.addCharacter(pos(spawn),stats.radius,stats.height);
+        if(kind==arena::Species::Wizard)physics_.setFlying(enemies_[id]);
     }
 }
 void ArenaHost::remove(int id) {

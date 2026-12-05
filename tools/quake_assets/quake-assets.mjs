@@ -11,7 +11,7 @@ const formats = new Map(
     Object.entries({ '.bsp': bsp, '.mdl': mdl, '.spr': spr, '.wad': wad, '.lmp': lmp, '.wav': wav }),
 );
 const usage = `node quake-assets.mjs inspect <pak> [entry ...]
-node quake-assets.mjs convert <pak> <new-output-directory> [entry ...] [--units-per-meter N] [--palette palette.lmp]`;
+node quake-assets.mjs convert <pak> <new-output-directory> [entry ...] [--units-per-meter N] [--palette palette.lmp] [--no-lightmap-for entry.bsp]`;
 
 export async function run(argv) {
     const [mode, pak, ...args] = argv;
@@ -20,6 +20,7 @@ export async function run(argv) {
     const destination = build ? args.shift() : null;
     check(!build || (destination && !destination.startsWith('--')), usage);
     const selected = [];
+    const dynamicMaps = new Set();
     let units = 32,
         externalPalette;
     for (let i = 0; i < args.length; i++) {
@@ -27,6 +28,10 @@ export async function run(argv) {
         if (arg === '--units-per-meter') {
             units = Number(args[++i]);
             check(units > 0 && Number.isFinite(units), 'Invalid units per meter');
+        } else if (arg === '--no-lightmap-for') {
+            const name = assetPath(args[++i] || '');
+            check(path.extname(name) === '.bsp', 'Expected a BSP entry');
+            dynamicMaps.add(name);
         } else if (arg === '--palette') {
             check(args[i + 1], 'Expected palette path');
             externalPalette = await fs.readFile(args[++i]);
@@ -59,7 +64,7 @@ export async function run(argv) {
                 data = entries.get(name);
             check(parse && data, `Missing or unsupported PAK entry: ${name}`);
             try {
-                const { summary, files } = parse(data, { palette, units, build, name });
+                const { summary, files } = parse(data, { palette, units, build, name, bakedLighting: !dynamicMaps.has(name) });
                 const outputs = [];
                 if (files)
                     for (const [suffix, bytes] of files) {

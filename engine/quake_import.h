@@ -74,5 +74,6 @@ inline void verifyScene(const wi::scene::Scene& imported, wi::scene::Scene& reop
     const size_t sampled = sampleMorphClips(reopened);
     std::printf("Imported meshes=%zu animations=%zu morphTargets=%zu texturedMaterials=%zu sampledClips=%zu mapEntities=%zu\n",
         reopened.meshes.GetCount(), reopened.animations.GetCount(), morphs, textures, sampled, entities);
+    std::fflush(stdout);
 }
 }

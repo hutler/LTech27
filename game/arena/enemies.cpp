@@ -32,11 +32,11 @@ void World::Enemy::think(World& world, Space& space) {
         return;
     }
     v.yaw = std::atan2(toward.x, toward.z);
-    const float reach = v.kind == Species::Grunt ? 13.f : v.kind == Species::Ogre ? 12.f : 11.f;
-    if (best > reach) {
+    const auto& stats=enemyStats(v.kind);
+    if (best > stats.reach) {
         v.intent = Intent::Pursue;
         windup = 0;
-        space.moveEnemy(v.id, unit({toward.x, 0, toward.z}), v.kind == Species::Grunt ? 2.9f : 1.9f);
+        space.moveEnemy(v.id, v.kind==Species::Wizard?unit(toward):unit({toward.x, 0, toward.z}), stats.speed);
         return;
     }
     space.moveEnemy(v.id, {}, 0);
@@ -46,7 +46,7 @@ void World::Enemy::think(World& world, Space& space) {
     }
     if (!windup || this->target != target) {
         this->target = target;
-        windup = world.tick_ + (v.kind == Species::Shambler ? 48u : v.kind == Species::Ogre ? 32u : 22u);
+        windup = world.tick_ + stats.windup;
     }
     v.intent = Intent::Windup;
     if (world.tick_ < windup)
@@ -54,15 +54,23 @@ void World::Enemy::think(World& world, Space& space) {
     windup = 0;
     v.intent = Intent::Attack;
     if (v.kind == Species::Ogre && best > 2.2f) {
-        if (world.shots_.size() < 40)
+        if (world.shots_.size() < 40) {
             world.launch(Missile::Grenade, v.id, eye, unit(toward) * 11 + Vec{0, 4, 0});
+            world.effect(Effect::Impact, eye, eye + unit(toward) * .3f, AttackCue::OgreGrenade);
+        }
+    } else if(stats.attack==Attack::Throw || stats.attack==Attack::Spike){
+        if (world.shots_.size() < 40) {
+            world.launch(Missile::Nail,v.id,eye,unit(toward)*(stats.attack==Attack::Throw?9.f:16.f));
+            world.effect(Effect::Impact, eye, eye + unit(toward) * .3f,
+                         stats.attack == Attack::Throw ? AttackCue::ZombieThrow : AttackCue::WizardSpike);
+        }
     } else {
-        world.effect(v.kind == Species::Shambler ? Effect::Lightning : Effect::Tracer, eye, eye + toward);
-        world.damage(space, target, v.id,
-                     v.kind == Species::Grunt      ? 7
-                     : v.kind == Species::Shambler ? 23
-                                                   : 17);
+        const auto effect=stats.attack==Attack::Lightning?Effect::Lightning:stats.attack==Attack::Shot?Effect::Tracer:Effect::Impact;
+        static constexpr AttackCue cues[] = {AttackCue::GruntShot, AttackCue::OgreSaw, AttackCue::ShamblerBolt,
+            AttackCue::Bite, AttackCue::KnightSlash, AttackCue::WizardSpike, AttackCue::FiendClaw, AttackCue::ZombieThrow};
+        world.effect(effect, eye, eye+toward, cues[size_t(v.kind)]);
+        world.damage(space,target,v.id,stats.damage);
     }
-    nextAttack = world.tick_ + (v.kind == Species::Grunt ? 76u : 96u);
+    nextAttack = world.tick_+stats.recovery;
 }
 } // namespace arena

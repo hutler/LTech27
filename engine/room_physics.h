@@ -4,14 +4,24 @@
 
 namespace room {
 constexpr int probeTicks = 600;
+wi::ecs::Entity createBrushCollider(wi::scene::Scene& scene, const std::vector<arena::Vec>& triangles, bool movable);
 class PhysicsRoom {
 public:
+    PhysicsRoom();
+    void setGravity(float gravity){scene_.weather.gravity.y=gravity;}
+    void setFlying(wi::ecs::Entity id){scene_.rigidbodies.GetComponent(id)->character.gravityFactor=0;}
     explicit PhysicsRoom(const RoomMap& map);
+    wi::ecs::Entity addBrush(const std::vector<arena::Vec>& triangles,bool movable);
+    void setBrushOffset(wi::ecs::Entity brush,arena::Vec offset);
+    void teleport(wi::ecs::Entity body,DirectX::XMFLOAT3 feet);
+    void climbStep(wi::ecs::Entity body,arena::Vec wish);
     wi::ecs::Entity addWalker(DirectX::XMFLOAT3 spawnEye);
     wi::ecs::Entity addCharacter(DirectX::XMFLOAT3 feet,float radius=0.30f,float halfCylinder=0.63f);
     struct Hit { wi::ecs::Entity entity{}; DirectX::XMFLOAT3 point{},normal{}; };
     Hit trace(DirectX::XMFLOAT3 start,DirectX::XMFLOAT3 end) const;
     bool grounded(wi::ecs::Entity body);
+    DirectX::XMFLOAT3 groundPoint(wi::ecs::Entity body);
+    DirectX::XMFLOAT3 groundVelocity(wi::ecs::Entity body);
     DirectX::XMFLOAT3 characterFeet(wi::ecs::Entity walker);
     float distanceToDoor(wi::ecs::Entity walker, DirectX::XMFLOAT3 destination);
     void setWalkerVelocity(wi::ecs::Entity walker, DirectX::XMFLOAT3 velocity);
@@ -33,7 +43,8 @@ private:
     void setDoor(unsigned doorStep);
     void updatePhysics();
     wi::scene::Scene scene_;
-    wi::ecs::Entity box_, door_;
+    wi::ecs::Entity box_{}, door_{};
+    bool recoverBelowSpawn_ = false;
     std::map<wi::ecs::Entity, DirectX::XMFLOAT3> spawnFeet_;
     Placement closedDoor_;
     std::vector<Placement> pickups_;

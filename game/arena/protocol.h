@@ -9,14 +9,20 @@ struct Vec {
 };
 using Actor = int; // Positive IDs are players, negative IDs are map enemies. Zero is static world geometry.
 enum class Weapon { Shotgun, Nailgun, GrenadeLauncher, RocketLauncher };
-enum class Species { Grunt, Ogre, Shambler };
+enum class Species { Grunt, Ogre, Shambler, Dog, Knight, Wizard, Fiend, Zombie };
 enum class Intent { Idle, Pursue, Windup, Attack, Dead };
 enum class Missile { Nail, Grenade, Rocket };
 enum class Effect { Tracer, Impact, Explosion, Lightning };
+enum class AttackCue { None, Bite, GruntShot, OgreSaw, OgreGrenade, ShamblerBolt, KnightSlash,
+                       WizardSpike, FiendClaw, ZombieThrow, BossThrow };
 struct Command {
     Weapon weapon = Weapon::Shotgun;
     bool fire = false;
     unsigned press = 0, jump = 0;
+};
+struct HitReaction {
+    unsigned tick = 0;
+    Vec impulse{}; // World-space impulse for presentation, in N·s.
 };
 struct EnemyView {
     Actor id = 0;
@@ -26,6 +32,7 @@ struct EnemyView {
     float yaw = 0;
     int hp = 0;
     std::string placementGuid;
+    HitReaction hit{};
 };
 struct ShotView {
     unsigned id;
@@ -36,6 +43,7 @@ struct EffectView {
     unsigned id;
     Effect kind;
     Vec from, to;
+    AttackCue attack = AttackCue::None;
 };
 struct PlayerView {
     int hp = 100, frags = 0;

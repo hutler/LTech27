@@ -1,0 +1,243 @@
+{
+  "release": "https://github.com/lavenderdotpet/LibreQuake/releases/tag/v0.09-beta",
+  "sourceMap": "lq_e0m1",
+  "packSha256": "64c32fe5f6b93ea772eddd5de1e4bf4ee338dd0a70d68a7dc29fa06575e2c1a0",
+  "music": {
+    "source": "music/track06.ogg",
+    "sha256": "778ca122244a15e08200ce254c201f1068e06349efdfa2a632bb866fb96dfec4"
+  },
+  "entries": {
+    "gfx.wad": {
+      "source": "pak0.pak/gfx.wad",
+      "sha256": "5f3e49ad8e30215caa723cb845b97595eae42db794d2b666e9ce150bff88f819"
+    },
+    "gfx/palette.lmp": {
+      "source": "LTech27 indexed colour ramps",
+      "sha256": "5a1b9038457bbad433158187800a08b0a420197023806a96878317428bc3cb59"
+    },
+    "maps/b_bh10.bsp": {
+      "source": "pak0.pak/maps/b_bh10.bsp",
+      "sha256": "c5ba0a1a518b604caaa343b73c037f873da958836056aa7b635dd596b2e1fcdd"
+    },
+    "maps/b_bh100.bsp": {
+      "source": "pak0.pak/maps/b_bh100.bsp",
+      "sha256": "32a514621e19b079d4123ce828281f05113af54ed219af26a564555e62516ab1"
+    },
+    "maps/b_bh25.bsp": {
+      "source": "pak0.pak/maps/b_bh25.bsp",
+      "sha256": "c02cffc6cbeec8c68d74c4f33056e64378742aec329848514cc84470f31092fe"
+    },
+    "maps/b_explob.bsp": {
+      "source": "pak0.pak/maps/b_explob.bsp",
+      "sha256": "f43bee7d477774f682af5e1a51157ddb9189baceaf5577a0e8b6e409fd31cea8"
+    },
+    "maps/b_nail0.bsp": {
+      "source": "pak0.pak/maps/b_nail0.bsp",
+      "sha256": "58ca61158d9dbe00af77a5874dba2f81b74851407975edf900aacef256dce4d5"
+    },
+    "maps/b_nail1.bsp": {
+      "source": "pak0.pak/maps/b_nail1.bsp",
+      "sha256": "a47753dede3ad610248fce17bd1d3791b3177ee74c1b5b74c408948dda20fcb7"
+    },
+    "maps/b_rock0.bsp": {
+      "source": "pak0.pak/maps/b_rock0.bsp",
+      "sha256": "40c89b776e889396777f13d9e2f98642edeb2d0ee613b2272557818c95537a14"
+    },
+    "maps/b_rock1.bsp": {
+      "source": "pak0.pak/maps/b_rock1.bsp",
+      "sha256": "7b35dc6bb20f0aa965b14863e73d0f09523892518119f4ca9fa551c00ca801f2"
+    },
+    "maps/b_shell0.bsp": {
+      "source": "pak0.pak/maps/b_shell0.bsp",
+      "sha256": "bb9d3ee18a7ee3f815f7952dae34fea65085adc74f30d820a7d475d4fe1cd89b"
+    },
+    "maps/b_shell1.bsp": {
+      "source": "pak0.pak/maps/b_shell1.bsp",
+      "sha256": "7e5f24e8c5df657ee629da108b056d5741926eddc18979c5c28a21cbe4a1668d"
+    },
+    "maps/e1m1.bsp": {
+      "source": "pak0.pak/maps/lq_e0m1.bsp",
+      "sha256": "1d0bda4abd9de6a31272e611c3f5b2450f041b15db923e91c7e9e699eca363af"
+    },
+    "progs/armor.mdl": {
+      "source": "pak0.pak/progs/armor.mdl",
+      "sha256": "eeefab2ffdfdf898c666f1ed79a2ff0b74557558230e14d2f051db9f158dce3d"
+    },
+    "progs/bolt2.mdl": {
+      "source": "pak0.pak/progs/bolt2.mdl",
+      "sha256": "84067328ebfb895f533bd8f6d86e0c78bb0386e8eef28bd0ba49469a8d3dbb02"
+    },
+    "progs/dog.mdl": {
+      "source": "pak0.pak/progs/dog.mdl",
+      "sha256": "0f34b3b1b4b76c5b4be17b7ebab4e4793ad246572044eac9b948f7f54dd3eb49"
+    },
+    "progs/enforcer.mdl": {
+      "source": "pak1.pak/progs/enforcer.mdl",
+      "sha256": "a9978acd18741c62d76ae75e9b25ba1761a57ad1fe480c119d0aed4c0f6d3e3e"
+    },
+    "progs/g_nail.mdl": {
+      "source": "pak0.pak/progs/g_nail.mdl",
+      "sha256": "e9a425c9acb51f9be52c3e29524988f269fcf643098ea00e8006ffe6455332ac"
+    },
+    "progs/g_nail2.mdl": {
+      "source": "pak0.pak/progs/g_nail2.mdl",
+      "sha256": "7fae5d10554fc66b9afb5f5d17fc998c1ad968fe5dba561fd8aac46e0d9ade85"
+    },
+    "progs/g_rock.mdl": {
+      "source": "pak0.pak/progs/g_rock.mdl",
+      "sha256": "fb7336d98a26e6d75daec954ff04990ffa2f4a45501cbb283fe64663132b97b2"
+    },
+    "progs/g_rock2.mdl": {
+      "source": "pak0.pak/progs/g_rock2.mdl",
+      "sha256": "0871584e49f7d6530d583333b6793fa6ca405abf98a2220b96ec2a6636c3b2a4"
+    },
+    "progs/g_shot.mdl": {
+      "source": "pak0.pak/progs/g_shot.mdl",
+      "sha256": "4103efdaab9561171ad34e4e6e8cb77b80f88a53c85539843118a21651e9c0ad"
+    },
+    "progs/grenade.mdl": {
+      "source": "pak0.pak/progs/grenade.mdl",
+      "sha256": "447e1893c1f264853ac77eab0f03d4b08fdc06cfe0ccac74ddfde1d34c27d954"
+    },
+    "progs/invulner.mdl": {
+      "source": "pak0.pak/progs/invulner.mdl",
+      "sha256": "5305334768e250cc4f262c2fbdfe13ec5a3028a2ba0a400228be8345c48f49c8"
+    },
+    "progs/m_g_key.mdl": {
+      "source": "pak0.pak/progs/m_g_key.mdl",
+      "sha256": "fdb72566116dd0ef21be5923f423943d99dbebb081458addf5ee293a5fbc8e42"
+    },
+    "progs/m_s_key.mdl": {
+      "source": "pak0.pak/progs/m_s_key.mdl",
+      "sha256": "da5eeba914a8334f7a83d7a989db9e0d9647b4c1740ba3bc87f78c943a97c6af"
+    },
+    "progs/missile.mdl": {
+      "source": "pak0.pak/progs/missile.mdl",
+      "sha256": "de17c3c4718d8d1cfdb7f9444e1101213ab8c4200b1eb1ad929ae7e99014288b"
+    },
+    "progs/ogre.mdl": {
+      "source": "pak0.pak/progs/ogre.mdl",
+      "sha256": "07fa02fa31c44340aaf3a9c7597af2a4b17545f9d2f525c4d07bede73838560f"
+    },
+    "progs/player.mdl": {
+      "source": "pak0.pak/progs/player.mdl",
+      "sha256": "c3a8d8ccb705cd502adf2ef7f67c1545410ddf6e77b18b9dac3d1d22c0c84e51"
+    },
+    "progs/quaddama.mdl": {
+      "source": "pak0.pak/progs/quaddama.mdl",
+      "sha256": "4f1ee2005b90be2022f224a3c0a17ece1fcb61177b30e9ba30629cd97e01caaa"
+    },
+    "progs/s_explod.spr": {
+      "source": "pak0.pak/progs/s_explod.spr",
+      "sha256": "91017eefd4e9ad34a8789c4610b7a8285eae4e76c998ce404d36a8805f613dc9"
+    },
+    "progs/s_light.spr": {
+      "source": "pak0.pak/progs/s_light.spr",
+      "sha256": "17603374fad7405035f95f1d1c12d91579ef3bc1a21cf60a0f024a9063f189ea"
+    },
+    "progs/shambler.mdl": {
+      "source": "pak0.pak/progs/shambler.mdl",
+      "sha256": "cc7a6348825965395585d162614f92592914599d087d3b8991ce6426e032e97e"
+    },
+    "progs/soldier.mdl": {
+      "source": "pak0.pak/progs/soldier.mdl",
+      "sha256": "6eead93ff27eb884e5cd09b1c213ff52d125f9c41a9964b1eb069d405579b00d"
+    },
+    "progs/spike.mdl": {
+      "source": "pak0.pak/progs/spike.mdl",
+      "sha256": "cd989d7e28b7f4fbea4a7f1f6f9c48d0ad1529fe8d7eaf138a55a06eca7d903c"
+    },
+    "progs/suit.mdl": {
+      "source": "pak0.pak/progs/suit.mdl",
+      "sha256": "1be92a3ebc4d7917c74430888a846d6fb88f92f803807e205374a3a1e340abd6"
+    },
+    "progs/v_nail.mdl": {
+      "source": "pak0.pak/progs/v_nail.mdl",
+      "sha256": "d7cc9cbfe5f1f7c7a8ae79e29eef34d6b025c5dfb8c716ea149f292a04f65c76"
+    },
+    "progs/v_rock.mdl": {
+      "source": "pak0.pak/progs/v_rock.mdl",
+      "sha256": "0132ae6581a43ffdbcc0c24574a2bf0c61b47bef683cc01ab5bd77156082124e"
+    },
+    "progs/v_rock2.mdl": {
+      "source": "pak0.pak/progs/v_rock2.mdl",
+      "sha256": "698b727b404ed25527869f22564dafa4fbbeba815f347a12a889c9301d18d59a"
+    },
+    "progs/v_shot.mdl": {
+      "source": "pak0.pak/progs/v_shot.mdl",
+      "sha256": "e748490b53f53c415c89e4fdcb148ad3223925c2d6e0300492e64a1ccb31ffcc"
+    },
+    "progs/w_g_key.mdl": {
+      "source": "pak0.pak/progs/w_g_key.mdl",
+      "sha256": "7d9d3bf5c88018460540b4572a3e9b3f69c62765a4b6e42889cc5444af99f793"
+    },
+    "progs/w_s_key.mdl": {
+      "source": "pak0.pak/progs/w_s_key.mdl",
+      "sha256": "07f5902098af97f832d98f3755e509f9fbe27d090c03df03c6bf808e4ea90e2e"
+    },
+    "sound/ambience/comp1.wav": {
+      "source": "pak0.pak/sound/ambience/comp1.wav",
+      "sha256": "2c18373fd8ae5686efab4c5789c08f2c0349922284c7cc61cfe770972b58199f"
+    },
+    "sound/boss1/throw.wav": {
+      "source": "pak0.pak/sound/boss1/throw.wav",
+      "sha256": "7448ac1c2743761130132c1df404ec44deb446a156132d39e72da54d98aa472e"
+    },
+    "sound/demon/dhit2.wav": {
+      "source": "pak0.pak/sound/demon/dhit2.wav",
+      "sha256": "d7b494f4e8e638c8dfb1995489b88f4af1892a3aa09f7a12d46e87b5d8f6ae1e"
+    },
+    "sound/dog/dattack1.wav": {
+      "source": "pak0.pak/sound/dog/dattack1.wav",
+      "sha256": "ad1ca6e82347a45eafea14fbdb857030406b7d70a06887fd970cf851e37c4b1d"
+    },
+    "sound/enforcer/enfire.wav": {
+      "source": "pak1.pak/sound/enforcer/enfire.wav",
+      "sha256": "cfd49c60f4d944bf1e5785f8835b5ceb9103a1932f2b2aeb33e697e64e1da12d"
+    },
+    "sound/knight/sword1.wav": {
+      "source": "pak0.pak/sound/knight/sword1.wav",
+      "sha256": "74dcb96eb0b524e722ffbad2e614319d87ae22f91d8c5e37359c6ad2770ff119"
+    },
+    "sound/ogre/ogsawatk.wav": {
+      "source": "pak0.pak/sound/ogre/ogsawatk.wav",
+      "sha256": "31c7dd2c16db4bbab40e0d4640fcf2d0001247f0ead047aa912dc736d0c4a13b"
+    },
+    "sound/shambler/sattck1.wav": {
+      "source": "pak0.pak/sound/shambler/sattck1.wav",
+      "sha256": "757e6fd4697c165167b4be50dad6ddaa3739ca4bf4526e16424e8154223d5879"
+    },
+    "sound/soldier/sattck1.wav": {
+      "source": "pak0.pak/sound/soldier/sattck1.wav",
+      "sha256": "10ac0ca64ccaf923a49e0c266eaeb4e66db0c0247abc6bb52862818402b74c63"
+    },
+    "sound/weapons/grenade.wav": {
+      "source": "pak0.pak/sound/weapons/grenade.wav",
+      "sha256": "22550bb08115daf4edf06c06bd07f9aa873ef3a3e78732effd5b0e86f4577fc6"
+    },
+    "sound/weapons/guncock.wav": {
+      "source": "pak0.pak/sound/weapons/guncock.wav",
+      "sha256": "10ac0ca64ccaf923a49e0c266eaeb4e66db0c0247abc6bb52862818402b74c63"
+    },
+    "sound/weapons/r_exp3.wav": {
+      "source": "pak0.pak/sound/weapons/r_exp3.wav",
+      "sha256": "1e8f88abe043d8efc62e5de092984926b281c38f6d70092c678c79e1b8fda251"
+    },
+    "sound/weapons/rocket1i.wav": {
+      "source": "pak0.pak/sound/weapons/rocket1i.wav",
+      "sha256": "cc4fc1a71adf600fb187b5a2e9a0641e936598f3541ccc88f1c2fc736a3c7630"
+    },
+    "sound/weapons/sgun1.wav": {
+      "source": "pak0.pak/sound/weapons/sgun1.wav",
+      "sha256": "e56027e40316192eee248ecb30dbb431f06001845f7f5d0d3272ec68533a40c9"
+    },
+    "sound/wizard/wattack.wav": {
+      "source": "pak0.pak/sound/wizard/wattack.wav",
+      "sha256": "e4d005ea73b65586ae1258b32a371580a5299958d5c2a7bc17f86b14fe6d1920"
+    },
+    "sound/zombie/z_shot1.wav": {
+      "source": "pak0.pak/sound/zombie/z_shot1.wav",
+      "sha256": "0874251024442eb3e1873ec84811027d824352e7930758c6351901d406d57b06"
+    }
+  }
+}

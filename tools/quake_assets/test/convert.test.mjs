@@ -69,6 +69,18 @@ test('BSP signed edges, metric coordinates, UVs, winding, light atlas and entity
     assert.deepEqual(png(view(doc.images[0].bufferView)).palette, options.palette);
 });
 
+test('dynamic BSP lighting keeps the base texture and skips the baked atlas and its UVs', () => {
+    const result = bsp(entries.get('maps/floor.bsp'), { ...options, bakedLighting: false });
+    const { doc } = glb(result.files.get('.glb'));
+    assert.equal(result.summary.lightmappedFaces, 0);
+    assert.equal(doc.textures.length, 1);
+    assert.ok(doc.materials[0].pbrMetallicRoughness.baseColorTexture);
+    assert.equal(doc.materials[0].occlusionTexture, undefined);
+    const attrs = doc.meshes[0].primitives[0].attributes;
+    assert.ok('TEXCOORD_0' in attrs);
+    assert.ok(!('TEXCOORD_1' in attrs));
+});
+
 test('MDL seam split, two skin images, grouped frames and displacement/morph weights', () => {
     const result = mdl(entries.get('progs/bot.mdl'), options);
     assert.equal(result.summary.skinImages, 2);

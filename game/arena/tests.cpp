@@ -74,6 +74,14 @@ void guns() {
         require(f.self.fired == 1 && f.self.ammo[slot] == gun(gunId).ammo - 1,
                 "duplicate input consumed extra ammunition");
         require(f.self.hits > 0 && f.enemies.front().hp < 105, "weapon did not damage target");
+        const auto hit = f.enemies.front().hit;
+        const float strength = length(hit.impulse);
+        require(hit.tick && strength > 0 && strength <= 3.001f, "missing or excessive weapon impulse");
+        if (gunId == Weapon::Shotgun || gunId == Weapon::Nailgun) {
+            const float expected = gunId == Weapon::Shotgun ? 1.6f : .75f;
+            require(std::abs(strength - expected) < .001f && dot(unit(hit.impulse), aim) > .99f,
+                    "shot impulse disagrees with the ray or stacked per pellet");
+        }
     }
     World w({});
     TestSpace s;
@@ -151,6 +159,37 @@ void waves() {
         w.step(s);
     }
     require(w.view(2).wave == 2 && w.view(2).enemies[0].hp == 55, "cooperative wave did not restart");
+    require(!w.view(2).enemies[0].hit.tick, "respawn inherited the fatal impact");
+}
+void attackCues() {
+    struct Case { Species kind; float range; AttackCue cue; };
+    const Case cases[] = {
+        {Species::Grunt,4,AttackCue::GruntShot}, {Species::Dog,1.1f,AttackCue::Bite},
+        {Species::Ogre,1.6f,AttackCue::OgreSaw}, {Species::Ogre,5,AttackCue::OgreGrenade},
+        {Species::Shambler,5,AttackCue::ShamblerBolt}, {Species::Knight,1.2f,AttackCue::KnightSlash},
+        {Species::Wizard,4,AttackCue::WizardSpike}, {Species::Fiend,1.6f,AttackCue::FiendClaw},
+        {Species::Zombie,4,AttackCue::ZombieThrow},
+    };
+    for (const auto& c : cases) {
+        World world({{c.kind, {0,0,c.range}}});
+        TestSpace space;
+        space.place(1, {}, Species::Grunt);
+        world.connect(1, {});
+        world.step(space);
+        require(world.view(1).enemies[0].intent == Intent::Windup, "attack fixture not in range");
+        require(world.view(1).effects.empty(), "windup played an attack prematurely");
+        for (unsigned i = 0; i < enemyStats(c.kind).windup; ++i) world.step(space);
+        const auto f = world.view(1);
+        const auto it = std::find_if(f.effects.begin(), f.effects.end(), [&](const auto& e) {return e.attack == c.cue;});
+        require(it != f.effects.end() && it->id && it->from.z > it->to.z, "missing or misplaced attack cue");
+        const auto other = world.view(2);
+        require(std::any_of(other.effects.begin(), other.effects.end(), [&](const auto& e) {
+            return e.id == it->id && e.attack == c.cue;
+        }), "observers received different attack events");
+    }
+    World boss({});
+    boss.hazardMissile({3,4,2},{0,0,12});
+    require(boss.view(1).effects.back().attack == AttackCue::BossThrow, "missing boss launch effect");
 }
 void cooperativeFireAndReconnect() {
     World world({});
@@ -183,6 +222,7 @@ int main() {
         require(ground.y > 6 && air.y == ground.y && air.x > ground.x, "jump or air strafe incorrect");
         guns();
         enemies();
+        attackCues();
         waves();
         cooperativeFireAndReconnect();
         std::puts("PASS four weapons, repeat input, grenade bounce/fuse, enemy attacks and cover, respawn, "

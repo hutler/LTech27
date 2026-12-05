@@ -17,9 +17,21 @@ static std::array<int, 4> loadout() {
     return {gun(Weapon::Shotgun).ammo, gun(Weapon::Nailgun).ammo, gun(Weapon::GrenadeLauncher).ammo,
             gun(Weapon::RocketLauncher).ammo};
 }
-static int health(Species s) { return s == Species::Grunt ? 55 : s == Species::Ogre ? 105 : 180; }
-float enemyChest(Species s) { return s == Species::Grunt ? 1.15f : s == Species::Ogre ? 1.38f : 1.75f; }
-World::World(const std::vector<Spawn>& spawns) {
+const EnemyStats& enemyStats(Species s) {
+    static constexpr EnemyStats profiles[]={
+        {55,1.15f,13,2.9f,.34f,.63f,22,76,7,Attack::Shot},
+        {105,1.38f,12,1.9f,.49f,.63f,32,96,17,Attack::Grenade},
+        {180,1.75f,11,1.9f,.64f,.87f,48,96,23,Attack::Lightning},
+        {25,.50f,1.5f,5.1f,.32f,.22f,8,45,9,Attack::Bite},
+        {75,1.12f,1.7f,3.8f,.34f,.58f,18,53,15,Attack::Slash},
+        {65,.88f,14,3.5f,.39f,.39f,26,65,12,Attack::Spike},
+        {190,1.24f,2.15f,5.f,.5f,.65f,13,48,22,Attack::Slash},
+        {65,1.10f,11,1.4f,.35f,.57f,32,93,13,Attack::Throw}
+    };return profiles[static_cast<unsigned>(s)];
+}
+static int health(Species s){return enemyStats(s).hp;}
+float enemyChest(Species s){return enemyStats(s).chest;}
+World::World(const std::vector<Spawn>& spawns,bool waves):waves_(waves) {
     for (const auto& spawn : spawns) {
         Enemy enemy{};
         enemy.spawn = spawn.feet;
@@ -40,6 +52,15 @@ void World::connect(Actor id, Vec spawn) {
     p.input.weapon = p.view.weapon;
     p.input.press = p.lastPress;
     p.input.fire = false;
+}
+void World::supply(Actor id,int hp,int slot,int ammo){
+    auto& p=players_.at(id).view;if(!p.hp)return;
+    if(hp>0)p.hp=std::max(p.hp,std::min(100,p.hp+hp));
+    if(slot>=0 && slot<4)p.ammo[slot]=std::clamp(p.ammo[slot]+ammo,0,250);
+}
+void World::restorePlayer(Actor id,const PlayerView& state){
+    auto& p=players_.at(id);p.view=state;p.view.hp=std::max(1,state.hp);p.view.respawnIn=0;
+    p.input.weapon=p.view.weapon;
 }
 void World::disconnect(Actor id) {
     auto it = players_.find(id);
@@ -67,24 +88,25 @@ bool World::alive(Actor id) const {
     auto it = players_.find(id);
     return it != players_.end() && it->second.online && it->second.view.hp > 0;
 }
-void World::effect(Effect kind, Vec from, Vec to) {
-    if (effects_.size() >= 12)
+void World::effect(Effect kind, Vec from, Vec to, AttackCue attack) {
+    if (effects_.size() >= 32)
         effects_.erase(effects_.begin());
-    effects_.push_back({{++serial_, kind, from, to}, tick_ + (kind == Effect::Explosion ? 14u : 8u)});
+    effects_.push_back({{++serial_, kind, from, to, attack}, tick_ + (kind == Effect::Explosion ? 14u : 8u)});
 }
 void World::launch(Missile kind, Actor owner, Vec origin, Vec velocity) {
     shots_.push_back(
         {{++serial_, kind, origin}, owner, velocity, tick_ + (kind == Missile::Grenade ? 105u : 95u)});
 }
-void World::damage(Space& space, Actor id, Actor owner, int amount) {
+void World::damage(Space& space, Actor id, Actor owner, int amount, Vec impulse) {
     if (id == 0 || amount <= 0)
         return;
     if (id > 0) {
         if (!alive(id) || (owner > 0 && id != owner))
             return;
         auto& p = players_.at(id);
-        if (tick_ < p.protection)
+        if (tick_ < p.protection || tick_<p.protectedUntil)
             return;
+        int absorbed=std::min(p.armor,int(amount*.65f));p.armor-=absorbed;amount-=absorbed;
         p.view.hp = std::max(0, p.view.hp - amount);
         if (!p.view.hp) {
             p.respawnAt = tick_ + 120;
@@ -96,7 +118,13 @@ void World::damage(Space& space, Actor id, Actor owner, int amount) {
         auto& e = enemies_.at(size_t(-id - 1));
         if (e.view.hp <= 0)
             return;
+        auto shooter=players_.find(owner);
+        if(shooter!=players_.end() && shooter->second.quadUntil>tick_)amount*=4;
         e.view.hp = std::max(0, e.view.hp - amount);
+        // A volley or a direct hit plus splash produces at most one reaction per actor per tick.
+        // Retain the strongest impact rather than summing pellets or multiplying by Quad damage.
+        if (e.view.hit.tick != tick_ || dot(impulse, impulse) > dot(e.view.hit.impulse, e.view.hit.impulse))
+            e.view.hit = {tick_, impulse};
         auto it = players_.find(owner);
         if (it != players_.end())
             ++it->second.view.hits;
@@ -115,8 +143,10 @@ void World::blast(Space& space, Actor owner, Vec origin) {
         if (distance > 3.9f)
             return;
         const auto occlusion = space.trace(origin, center);
-        if (!occlusion.solid || occlusion.actor == id)
-            damage(space, id, owner, int(83.f * (1 - distance / 4.15f)));
+        if (!occlusion.solid || occlusion.actor == id) {
+            const float falloff = 1 - distance / 4.15f;
+            damage(space, id, owner, int(83.f * falloff), unit(center - origin) * (3.f * falloff));
+        }
     };
     for (auto& e : enemies_)
         if (e.view.hp > 0)
@@ -156,7 +186,7 @@ void World::step(Space& space) {
     shots_.erase(std::remove_if(shots_.begin(), shots_.end(),
                                 [&](Projectile& shot) { return !shot.advance(*this, space); }),
                  shots_.end());
-    if (!enemies_.empty() &&
+    if (waves_ && !enemies_.empty() &&
         std::all_of(enemies_.begin(), enemies_.end(), [](const Enemy& e) { return !e.view.hp; })) {
         if (!nextWave_)
             nextWave_ = tick_ + 180;
@@ -167,6 +197,7 @@ void World::step(Space& space) {
                 e.view.hp = health(e.view.kind);
                 e.view.feet = e.spawn;
                 e.view.intent = Intent::Idle;
+                e.view.hit = {};
                 e.nextAttack = tick_ + 90;
                 e.windup = 0;
                 space.place(e.view.id, e.spawn, e.view.kind);

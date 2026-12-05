@@ -27,8 +27,12 @@ static wi::ecs::Entity body(Scene& scene, const Placement& p) {
     return id;
 }
 
-PhysicsRoom::PhysicsRoom(const RoomMap& map) : closedDoor_(map.first("Door")) {
+PhysicsRoom::PhysicsRoom() {
     scene_.weather.gravity = XMFLOAT3(0, -10, 0);
+}
+PhysicsRoom::PhysicsRoom(const RoomMap& map) : PhysicsRoom() {
+    closedDoor_=map.first("Door");
+    recoverBelowSpawn_=true;
     for (const auto& p : map.objects) {
         if (p.shape == "trigger_box") pickups_.push_back(p);
         if (p.shape != "box") continue;
@@ -79,7 +83,7 @@ XMFLOAT3 PhysicsRoom::characterFeet(wi::ecs::Entity walker) {
     auto& body = *scene_.rigidbodies.GetComponent(walker);
     const auto spawnFeet = spawnFeet_.at(walker);
     auto feet = body.physicsobject ? wi::physics::GetPosition(body) : spawnFeet;
-    if (feet.y < spawnFeet.y - 5) {
+    if (recoverBelowSpawn_ && feet.y < spawnFeet.y - 5) {
         wi::physics::SetPosition(body, spawnFeet);
         wi::physics::SetLinearVelocity(body, {});
         feet = spawnFeet;
@@ -88,6 +92,12 @@ XMFLOAT3 PhysicsRoom::characterFeet(wi::ecs::Entity walker) {
 }
 bool PhysicsRoom::grounded(wi::ecs::Entity body) {
     return wi::physics::GetCharacterGroundState(*scene_.rigidbodies.GetComponent(body))==wi::physics::CharacterGroundStates::OnGround;
+}
+DirectX::XMFLOAT3 PhysicsRoom::groundPoint(wi::ecs::Entity body) {
+    return wi::physics::GetCharacterGroundPosition(*scene_.rigidbodies.GetComponent(body));
+}
+DirectX::XMFLOAT3 PhysicsRoom::groundVelocity(wi::ecs::Entity body) {
+    return wi::physics::GetCharacterGroundVelocity(*scene_.rigidbodies.GetComponent(body));
 }
 PhysicsRoom::Hit PhysicsRoom::trace(XMFLOAT3 start,XMFLOAT3 end) const {
     using namespace DirectX;
@@ -174,8 +184,49 @@ void PhysicsRoom::setDoor(unsigned doorStep) {
 
 void PhysicsRoom::step(unsigned doorStep) {
     ++ticks_;
-    setDoor(doorStep);
+    if (door_) setDoor(doorStep);
     updatePhysics();
+}
+
+wi::ecs::Entity PhysicsRoom::addBrush(const std::vector<arena::Vec>& triangles,bool movable) {
+    return createBrushCollider(scene_, triangles, movable);
+}
+wi::ecs::Entity createBrushCollider(wi::scene::Scene& scene, const std::vector<arena::Vec>& triangles, bool movable) {
+    if(triangles.empty()) return {};
+    auto id=wi::ecs::CreateEntity();
+    scene.transforms.Create(id).UpdateTransform();
+    auto& mesh=scene.meshes.Create(id);
+    for(auto p:triangles){mesh.indices.push_back(uint32_t(mesh.vertex_positions.size()));mesh.vertex_positions.emplace_back(p.x,p.y,p.z);}
+    mesh.subsets.emplace_back().indexCount=uint32_t(mesh.indices.size());
+    scene.objects.Create(id).meshID=id;
+    auto& body=scene.rigidbodies.Create(id);
+    body.shape=RigidBodyPhysicsComponent::TRIANGLE_MESH;
+    body.mass=movable?1.f:0.f; body.SetKinematic(movable);
+    return id;
+}
+void PhysicsRoom::setBrushOffset(wi::ecs::Entity brush,arena::Vec offset){
+    if(!brush)return;
+    auto* t=scene_.transforms.GetComponent(brush);
+    t->translation_local={offset.x,offset.y,offset.z}; t->SetDirty();t->UpdateTransform();
+}
+void PhysicsRoom::teleport(wi::ecs::Entity entity,XMFLOAT3 feet){
+    auto& b=*scene_.rigidbodies.GetComponent(entity);
+    auto& t=*scene_.transforms.GetComponent(entity);t.translation_local=feet;t.SetDirty();t.UpdateTransform();
+    if(b.physicsobject){wi::physics::SetPosition(b,feet); wi::physics::SetLinearVelocity(b,{});}
+}
+void PhysicsRoom::climbStep(wi::ecs::Entity body,arena::Vec wish){
+    if(!ticks_ || !grounded(body))return;
+    const float len=std::hypot(wish.x,wish.z);if(len<.1f)return;
+    const auto at=characterFeet(body);
+    const float x=at.x+wish.x*.43f/len,z=at.z+wish.z*.43f/len;
+    if(!trace({at.x,at.y+.1f,at.z},{x,at.y+.1f,z}).entity)return;
+    auto top=trace({x,at.y+.59f,z},{x,at.y+.02f,z});
+    if(!top.entity || top.normal.y<.65f || top.point.y-at.y<.06f)return;
+    // Both the upper step and the capsule's path need clearance under low ceilings.
+    if(trace({x,top.point.y+.03f,z},{x,top.point.y+1.86f,z}).entity ||
+        trace({at.x,at.y+1.82f,at.z},{at.x,top.point.y+1.86f,at.z}).entity)return;
+    auto velocity=walkerVelocity(body);teleport(body,{at.x,top.point.y+.015f,at.z});
+    setWalkerVelocity(body,velocity);
 }
 
 void PhysicsRoom::updatePhysics() {

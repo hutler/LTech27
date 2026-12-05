@@ -131,7 +131,7 @@ class LightAtlas {
     }
 }
 
-export function bsp(bytes, { palette, units = 32, build = false } = {}) {
+export function bsp(bytes, { palette, units = 32, build = false, bakedLighting = true } = {}) {
     check(bytes.length >= 124 && bytes.readInt32LE() === 29, 'Expected BSP version 29');
     const lumps = Array.from({ length: 15 }, (_, i) =>
         span(bytes, bytes.readInt32LE(4 + i * 8), bytes.readInt32LE(8 + i * 8), `BSP lump ${i}`),
@@ -210,7 +210,7 @@ export function bsp(bytes, { palette, units = 32, build = false } = {}) {
                 dot(pos, s) + info.readFloatLE(12),
                 dot(pos, t) + info.readFloatLE(28),
             ]);
-            const chart = atlas.add(f, coordinates, lumps[8]);
+            const chart = bakedLighting ? atlas.add(f, coordinates, lumps[8]) : null;
             if (!groups.has(textureId))
                 groups.set(textureId, { positions: [], normals: [], uv: [], uv1: [], indices: [] });
             const group = groups.get(textureId),
@@ -221,10 +221,11 @@ export function bsp(bytes, { palette, units = 32, build = false } = {}) {
                     group.positions.push(...spatial(pos, units));
                     group.normals.push(...unit(spatial(faceNormal)));
                     group.uv.push(u / (texture?.width || 16), v / (texture?.height || 16));
-                    group.uv1.push(
-                        chart ? chart.x + u / 16 - chart.low[0] + 0.5 : 0.5,
-                        chart ? chart.y + v / 16 - chart.low[1] + 0.5 : 0.5,
-                    );
+                    if (bakedLighting)
+                        group.uv1.push(
+                            chart ? chart.x + u / 16 - chart.low[0] + 0.5 : 0.5,
+                            chart ? chart.y + v / 16 - chart.low[1] + 0.5 : 0.5,
+                        );
                 }
             for (let k = 1; k + 1 < n; k++) {
                 const orientation = dot(
@@ -260,7 +261,7 @@ export function bsp(bytes, { palette, units = 32, build = false } = {}) {
                 NORMAL: glb.accessor(g.normals, 'VEC3'),
                 TEXCOORD_0: glb.accessor(g.uv, 'VEC2'),
             };
-            lightUvs.push({ attributes, uv: g.uv1 });
+            if (bakedLighting) lightUvs.push({ attributes, uv: g.uv1 });
             primitives.push({
                 material: materials.get(id),
                 attributes,

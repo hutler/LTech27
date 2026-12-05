@@ -23,10 +23,11 @@ void World::Player::fire(World& world, Space& space, Actor id) {
             Vec ray = i ? unit(dir + side * (.053f * std::cos(a)) + up * (.053f * std::sin(a))) : dir;
             Vec end = eye + ray * 52;
             const auto hit = space.trace(eye, end);
-            if (i % 3 == 0)
+            const bool materialHit = space.weaponSegment(id, w, eye, hit.solid ? hit.point : end, hit);
+            if (i % 3 == 0 && !materialHit)
                 world.effect(Effect::Tracer, eye + ray * .5f, hit.solid ? hit.point : end);
             if (hit.solid)
-                world.damage(space, hit.actor, id, 8);
+                world.damage(space, hit.actor, id, 8, dir * 1.6f);
         }
     } else {
         const auto kind = w == Weapon::Nailgun           ? Missile::Nail
