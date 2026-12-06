@@ -1,4 +1,5 @@
 #include "lan_wire.h"
+#include "gameplay_wire.h"
 #include "room_host.h"
 #include "room_headless.h"
 #include "wiPhysics.h"
@@ -22,7 +23,9 @@ struct Peer {
 };
 class Dedicated {
   public:
-    Dedicated(const RoomMap& map, Address bindTo, bool impaired) : host(map), socket(bindTo, impaired) {
+    Dedicated(const RoomMap& map, Address bindTo, bool impaired, const std::filesystem::path& script, const std::filesystem::path& layout, bool syncUses,
+              const RoomSave* checkpoint)
+        : host(map, checkpoint, script, layout), socket(bindTo, impaired), syncUses_(syncUses), auditGameplay_(syncUses) {
         host.suspendPlayer(1);
     }
     RoomHost host;
@@ -53,7 +56,7 @@ class Dedicated {
             if (target.size() > 36)
                 return;
             room::WalkInput walk{input[0],input[1],input[2],input[3]};
-            if(host.isArena()){
+            if(host.isArena() || host.hasGameplay()){
                 const auto& combat=j.at("combat");
                 const int weapon=combat.at(0).get<int>();
                 if(weapon<0 || weapon>3)return;
@@ -92,13 +95,20 @@ class Dedicated {
         for (auto& [id, p] : peers)
             if (host.ticks() - p.lastSeen == 20) host.stopInput(id);
         host.simulate();
+        // The LAN acceptance test delivers the two real queued use commands on one simulation tick.
+        bool process = true;
+        if (syncUses_) {
+            process = peers.size()==2 && std::all_of(peers.begin(),peers.end(),[](const auto& entry){return !entry.second.pending.empty();});
+            if (process) syncUses_=false;
+        }
         for (auto& [id, p] : peers) {
-            if (p.pending.empty())
+            if (!process || p.pending.empty())
                 continue;
             ++p.ack;
             p.accepted = false;
             if (p.pending == "door")
                 p.accepted = host.openDoor(p.connection);
+            else if (host.hasGameplay() && host.useGameplay(id,p.pending)) p.accepted=true;
             else {
                 for (const auto& item : host.pickups())
                     if (item.placement.guid == p.pending) {
@@ -109,7 +119,21 @@ class Dedicated {
                         break;
                     }
             }
+            if (auditGameplay_) std::printf("use tick=%u player=%u target=%s accepted=%d\n",host.ticks(),id,p.pending.c_str(),int(p.accepted));
             p.pending.clear();
+        }
+        if (auditGameplay_ && !peers.empty()) {
+            const auto frame=host.gameplayFrame(peers.begin()->first);
+            if (host.ticks()%3==0) for (const auto& e:frame.placements) if (e.role==3) {
+                Json sample={{"tick",host.ticks()},{"guid",e.guid},{"pos",e.origin},{"state",e.enemy},{"hp",e.hp}};
+                std::printf("actor %s\n",sample.dump().c_str());
+            }
+            if (frame.shot[0]!=reportedShot_) {
+                reportedShot_=frame.shot[0];
+                for (const auto& actor:frame.placements) if (actor.id==frame.shot[2])
+                    std::printf("shot serial=%d player=%d target=%s damage=%d hp=%d\n",
+                        reportedShot_,frame.shot[1],actor.guid.c_str(),frame.shot[3],actor.hp);
+            }
         }
         if (host.ticks() % 3 == 0)
             for (const auto& [id, p] : peers)
@@ -118,6 +142,8 @@ class Dedicated {
     }
 
   private:
+    bool syncUses_, auditGameplay_;
+    int reportedShot_=0;
     std::map<unsigned, Peer> peers;
     std::vector<pickup::PickupEvent> events;
     std::map<std::string, unsigned> retiredHellos;
@@ -179,7 +205,7 @@ class Dedicated {
                                 {"resume", p.resume},
                                 {"epoch", epoch},
                                 {"player", p.player},
-                       {"map", host.isArena()?"arena":"test-room"}});
+                       {"map", host.stream()?host.stream()->world.id():host.isArena()?"arena":host.hasGameplay()?"gameplay-room":"test-room"}});
     }
     void state(const Peer& p) {
         const auto pose = host.pose();
@@ -205,8 +231,8 @@ class Dedicated {
         if (const auto* npc=host.patrol())
             patrol={{"guid",npc->guid},{"target",npc->target},{"feet",vector(npc->feet)},{"yaw",npc->yaw},
                     {"mode",npc->mode==room::PatrolMode::Walking ? "Walking" : "WaitingForDoor"}};
-        socket.send(p.address, {{"type", "state"},{"arena",host.isArena()?packArena(host.arenaFrame(p.player)):Json(nullptr)},
-                                {"patrol",patrol},
+        Json packet={{"type", "state"},{"arena",host.isArena()?packArena(host.arenaFrame(p.player)):Json(nullptr)},
+                                {"patrol",patrol},{"gameplay",host.hasGameplay()?Json(host.gameplayFrame(p.player)):Json(nullptr)},
                                 {"epoch", epoch},
                                 {"session", p.session},
                                 {"tick", host.ticks()},
@@ -224,7 +250,9 @@ class Dedicated {
                                 {"aim", vector(host.aim(p.player))},
                                 {"battery", host.inventory(p.player).count(pickup::ItemKind::Battery)},
                                 {"ack", p.ack},
-                                {"accepted", p.accepted}});
+                                {"accepted", p.accepted}};
+        if (host.stream()) packet["submaps"]=host.stream()->world.ready();
+        socket.send(p.address,packet);
     }
 };
 } // namespace
@@ -232,21 +260,34 @@ class Dedicated {
 int main(int argc, char** argv) {
     try {
         std::string listen = "127.0.0.1:27888";
-        std::filesystem::path portFile, stopFile;
+        std::filesystem::path portFile, stopFile, script, layout, savePath, worldFile;
+        bool verifyStream=false;
+        bool syncUses=false;
         auto map =
             std::filesystem::u8path(wi::helper::GetExecutablePath()).parent_path() / "maps/test-room.server.json";
-        bool impaired = false, strictHeadless = false;
+        bool impaired = false, strictHeadless = false, verifyDoorBounds = false;
         for (int i = 1; i < argc; ++i) {
             const std::string flag = argv[i];
-            if (flag == "--impaired")
+            if (flag == "--gameplay-room") layout=map.parent_path()/"test-room.gameplay.json";
+            else if (flag == "--brush-room") worldFile=script::binaryDirectory()/"maps/BrushRoom/BrushRoom.ltmap";
+            else if (flag == "--check-stream-collision") verifyStream=true;
+            else if (flag == "--sync-gameplay-uses") syncUses=true;
+            else if (flag == "--impaired")
                 impaired = true;
             else if(flag=="--arena") map=map.parent_path()/"arena.server.json";
+            else if (flag == "--check-door-bounds")
+                verifyDoorBounds = true;
             else if (flag == "--check-headless")
                 strictHeadless = true;
             else if (i + 1 == argc)
                 return 2;
             else if (flag == "--listen")
                 listen = argv[++i];
+            else if (flag == "--world") worldFile=std::filesystem::absolute(std::filesystem::u8path(argv[++i]));
+            else if (flag == "--load-room-save")
+                savePath = std::filesystem::u8path(argv[++i]);
+            else if (flag == "--room-script")
+                script = std::filesystem::u8path(argv[++i]);
             else if (flag == "--map")
                 map = std::filesystem::u8path(argv[++i]);
             else if (flag == "--port-file")
@@ -261,7 +302,20 @@ int main(int argc, char** argv) {
         wi::physics::SetFrameRate(room::tickRate);
         wi::physics::SetInterpolationEnabled(false);
         {
-            Dedicated server(room::readManifest(map), lan::address(listen), impaired);
+            const auto roomMap = room::readManifest(map);
+            std::optional<room::RoomSave> checkpoint;
+            if (!savePath.empty()) {
+                checkpoint = room::readSave(savePath, roomMap);
+                if (!checkpoint->gameplay.empty() && layout.empty())
+                    layout = map.parent_path() / "test-room.gameplay.json";
+            }
+            Dedicated server(roomMap, lan::address(listen), impaired, script, layout, syncUses,
+                             checkpoint ? &*checkpoint : nullptr);
+            if (!worldFile.empty()) server.host.streamWorld(worldFile);
+            if (verifyStream && !server.host.stream()) throw std::runtime_error("Streaming check needs a world");
+            bool missedBefore=false,hitAfter=false;
+            const auto initialTick = server.host.ticks();
+            unsigned checkedAtForty = 0, checkedAfter = 0;
             if (!portFile.empty())
                 room::writeAtomic(portFile, std::to_string(server.socket.port()));
             std::printf("LTech27 UDP port %u, simulation 60 Hz, snapshots 20 Hz\n", server.socket.port());
@@ -270,11 +324,48 @@ int main(int argc, char** argv) {
             while (stopFile.empty() || !std::filesystem::exists(stopFile)) {
                 server.receive();
                 server.step();
+                if (verifyStream) {
+                    const auto& stream=*server.host.stream();
+                    const auto hit=stream.ray({1.5f,2.7f,-2.f},{1.5f,1.55f,-2.f});
+                    if (stream.world.state("West")==0 && stream.world.state("Main")==2) {
+                        if (hit.hit) throw std::runtime_error("Unexpected collider before trigger");
+                        missedBefore=true;
+                    }
+                    if (stream.world.state("West")==2 && !hitAfter) {
+                        const float top=hit.point.y;
+                        if (!missedBefore || hit.guid!="e67ca9c8-4cf5-4851-a2a9-52108518c423" || std::abs(top-2.25f)>.005f ||
+                            stream.ray({2.1f,2.7f,-2.f},{2.1f,1.55f,-2.f}).hit)
+                            throw std::runtime_error("Stream collider disagrees with authored bounds");
+                        std::printf("stream collision miss-before hit-after guid=%s y=%.3f tick=%u\n",hit.guid.c_str(),top,server.host.ticks());
+                        hitAfter=true;
+                    }
+                }
+                if (verifyDoorBounds) {
+                    const float phase = server.host.doorStep();
+                    if (phase >= room::doorCheckpointTick && phase <= room::doorCheckpointTick + 5) {
+                        const auto& door = roomMap.first("Door");
+                        const float center = door.position.x + door.travel * phase / room::doorTravelTicks;
+                        if (std::abs(server.host.pose().door.x - center) > .0002f)
+                            throw std::runtime_error("Door pose differs from authoritative phase");
+                        for (float side : {-1.f, 1.f}) {
+                            if (!server.host.rayHitsDoor(center + side * (door.half.x - .04f)) ||
+                                server.host.rayHitsDoor(center + side * (door.half.x + .04f)))
+                                throw std::runtime_error("Door collision differs from authoritative phase");
+                        }
+                        if (phase == room::doorCheckpointTick) ++checkedAtForty;
+                        else ++checkedAfter;
+                    }
+                }
                 if (!room::headless(!strictHeadless))
                     throw std::runtime_error("Dedicated server created a window or graphics device");
                 std::this_thread::sleep_until(
-                    start + std::chrono::microseconds(uint64_t(server.host.ticks()) * 1000000 / room::tickRate));
+                    start + std::chrono::microseconds(uint64_t(server.host.ticks() - initialTick) * 1000000 / room::tickRate));
             }
+            if (verifyDoorBounds) {
+                if (!checkedAtForty || !checkedAfter) throw std::runtime_error("Door collision check missed transition");
+                std::printf("Door edge rays passed: checkpoint=%u ticks, moving=%u ticks\n", checkedAtForty, checkedAfter);
+            }
+            if (verifyStream && !hitAfter) throw std::runtime_error("No streamed collider observed");
             std::printf("ticks=%u dropped=%u duplicated=%u reordered=%u\n", server.host.ticks(),
                         server.socket.drops, server.socket.duplicates, server.socket.reordered);
         }

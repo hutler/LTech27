@@ -1,4 +1,5 @@
 #include "arena_host.h"
+#include "../game/arena/script_rules.h"
 namespace room {
 namespace {
 using DirectX::XMFLOAT3;
@@ -8,10 +9,11 @@ std::vector<arena::Spawn> spawns(const RoomMap& map) {
     std::vector<arena::Spawn> list;
     for (const auto& p : map.objects)
         if (p.type == "EnemySpawn") {
-            auto kind = p.definition == "grunt"  ? arena::Species::Grunt
-                        : p.definition == "ogre" ? arena::Species::Ogre
-                                                 : arena::Species::Shambler;
-            list.push_back({kind, vec(p.position), p.guid});
+            const auto name = p.definition.find('.') == std::string::npos ? "quake." + p.definition : p.definition;
+            const int slot = arena::combatRules().species(name.c_str());
+            if (slot < 0 || slot > int(arena::Species::Zombie))
+                throw std::runtime_error("Unknown enemy class " + name + " in " + p.guid);
+            list.push_back({static_cast<arena::Species>(slot), vec(p.position), p.guid});
         }
     return list;
 }

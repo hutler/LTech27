@@ -1,4 +1,5 @@
 #include "world.h"
+#include "script_rules.h"
 #include <algorithm>
 #include <cmath>
 
@@ -17,17 +18,16 @@ static std::array<int, 4> loadout() {
     return {gun(Weapon::Shotgun).ammo, gun(Weapon::Nailgun).ammo, gun(Weapon::GrenadeLauncher).ammo,
             gun(Weapon::RocketLauncher).ammo};
 }
-const EnemyStats& enemyStats(Species s) {
-    static constexpr EnemyStats profiles[]={
-        {55,1.15f,13,2.9f,.34f,.63f,22,76,7,Attack::Shot},
-        {105,1.38f,12,1.9f,.49f,.63f,32,96,17,Attack::Grenade},
-        {180,1.75f,11,1.9f,.64f,.87f,48,96,23,Attack::Lightning},
-        {25,.50f,1.5f,5.1f,.32f,.22f,8,45,9,Attack::Bite},
-        {75,1.12f,1.7f,3.8f,.34f,.58f,18,53,15,Attack::Slash},
-        {65,.88f,14,3.5f,.39f,.39f,26,65,12,Attack::Spike},
-        {190,1.24f,2.15f,5.f,.5f,.65f,13,48,22,Attack::Slash},
-        {65,1.10f,11,1.4f,.35f,.57f,32,93,13,Attack::Throw}
-    };return profiles[static_cast<unsigned>(s)];
+CombatRules& combatRules() {
+    static thread_local CombatRules rules;
+    return rules;
+}
+EnemyStats enemyStats(Species s) {
+    auto& rules = combatRules();
+    const auto v = rules.vitals(int(s));
+    const auto b = rules.body(int(s));
+    const auto a = rules.attackProfile(int(s));
+    return {v[0], b[0], a[0], b[1], b[2], b[3], unsigned(v[1]), unsigned(v[2]), v[3], Attack(int(a[1]))};
 }
 static int health(Species s){return enemyStats(s).hp;}
 float enemyChest(Species s){return enemyStats(s).chest;}
@@ -46,7 +46,7 @@ void World::connect(Actor id, Vec spawn) {
     if (first) {
         p.view.ammo = loadout();
         p.spawn = spawn;
-        p.protection = tick_ + 90;
+        p.protection = tick_ + combatRules().life()[0];
     }
     p.online = true;
     p.input.weapon = p.view.weapon;
@@ -54,9 +54,15 @@ void World::connect(Actor id, Vec spawn) {
     p.input.fire = false;
 }
 void World::supply(Actor id,int hp,int slot,int ammo){
-    auto& p=players_.at(id).view;if(!p.hp)return;
-    if(hp>0)p.hp=std::max(p.hp,std::min(100,p.hp+hp));
-    if(slot>=0 && slot<4)p.ammo[slot]=std::clamp(p.ammo[slot]+ammo,0,250);
+    auto& p = players_.at(id).view;
+    const bool validSlot = slot >= 0 && slot < int(p.ammo.size());
+    const auto result = combatRules().supply(p.hp, validSlot ? p.ammo[slot] : 0, hp, ammo);
+    p.hp = result[0];
+    if (validSlot) p.ammo[slot] = result[1];
+}
+void World::empower(Actor id, bool offense) {
+    auto& player = players_.at(id);
+    (offense ? player.quadUntil : player.protectedUntil) = tick_ + combatRules().life()[2];
 }
 void World::restorePlayer(Actor id,const PlayerView& state){
     auto& p=players_.at(id);p.view=state;p.view.hp=std::max(1,state.hp);p.view.respawnIn=0;
@@ -95,31 +101,30 @@ void World::effect(Effect kind, Vec from, Vec to, AttackCue attack) {
 }
 void World::launch(Missile kind, Actor owner, Vec origin, Vec velocity) {
     shots_.push_back(
-        {{++serial_, kind, origin}, owner, velocity, tick_ + (kind == Missile::Grenade ? 105u : 95u)});
+        {{++serial_, kind, origin}, owner, velocity, tick_ + combatRules().lifetime(int(kind))});
 }
 void World::damage(Space& space, Actor id, Actor owner, int amount, Vec impulse) {
-    if (id == 0 || amount <= 0)
-        return;
+    const auto shooter = players_.find(owner);
+    const bool quad = shooter != players_.end() && shooter->second.quadUntil > tick_;
+    amount = combatRules().amount(id, owner, amount, quad);
+    if (amount <= 0) return;
     if (id > 0) {
-        if (!alive(id) || (owner > 0 && id != owner))
+        if (!alive(id))
             return;
         auto& p = players_.at(id);
         if (tick_ < p.protection || tick_<p.protectedUntil)
             return;
-        int absorbed=std::min(p.armor,int(amount*.65f));p.armor-=absorbed;amount-=absorbed;
-        p.view.hp = std::max(0, p.view.hp - amount);
+        const auto result = combatRules().damage(p.view.hp, p.armor, amount);
+        p.view.hp = result[0];
+        p.armor = result[1];
         if (!p.view.hp) {
-            p.respawnAt = tick_ + 120;
+            p.respawnAt = tick_ + combatRules().life()[1];
             space.remove(id);
         }
     } else {
-        if (owner <= 0)
-            return;
         auto& e = enemies_.at(size_t(-id - 1));
         if (e.view.hp <= 0)
             return;
-        auto shooter=players_.find(owner);
-        if(shooter!=players_.end() && shooter->second.quadUntil>tick_)amount*=4;
         e.view.hp = std::max(0, e.view.hp - amount);
         // A volley or a direct hit plus splash produces at most one reaction per actor per tick.
         // Retain the strongest impact rather than summing pellets or multiplying by Quad damage.
@@ -140,12 +145,12 @@ void World::blast(Space& space, Actor owner, Vec origin) {
     effect(Effect::Explosion, origin, origin);
     auto splash = [&](Actor id, Vec center) {
         const float distance = length(center - origin);
-        if (distance > 3.9f)
+        const auto blast = combatRules().splash(distance);
+        if (!blast[2])
             return;
         const auto occlusion = space.trace(origin, center);
         if (!occlusion.solid || occlusion.actor == id) {
-            const float falloff = 1 - distance / 4.15f;
-            damage(space, id, owner, int(83.f * falloff), unit(center - origin) * (3.f * falloff));
+            damage(space, id, owner, int(blast[0]), unit(center - origin) * blast[1]);
         }
     };
     for (auto& e : enemies_)
@@ -155,7 +160,13 @@ void World::blast(Space& space, Actor owner, Vec origin) {
         if (alive(id))
             splash(id, space.feet(id) + Vec{0, 1, 0});
 }
+void World::beginTick() {
+    if (!tickPrepared_ && tick_ % 6 == 0) combatRules().module.poll();
+    tickPrepared_ = true;
+}
 void World::step(Space& space) {
+    beginTick();
+    tickPrepared_ = false;
     ++tick_;
     if (tick_ == 1)
         for (auto& e : enemies_)
@@ -171,7 +182,7 @@ void World::step(Space& space) {
                 space.place(id, p.spawn, Species::Grunt);
                 p.view.hp = 100;
                 p.view.ammo = loadout();
-                p.protection = tick_ + 90;
+                p.protection = tick_ + combatRules().life()[0];
                 p.lastPress = p.input.press;
                 continue;
             }

@@ -25,11 +25,13 @@ Json pack(const Frame& f) {
     Json impacts = Json::array();
     for (const auto& e : f.impacts)
         impacts.push_back({e.id,e.tick,e.player,int(e.weapon),int(e.surface),point(e.point),point(e.normal)});
+    Json pickups = Json::array();
+    for (const auto& p : f.pickups) pickups.push_back({p.index,p.key,p.classname,p.model,point(p.origin)});
     return {f.level,          f.title, f.message,  f.tick,       f.generation,
             f.turn,           f.yaw,   f.pitch,    f.player,     f.keys,
             f.bossHits,       f.rune,  f.finished, point(f.eye), lan::packArena(f.combat),
             f.visible.size(), offsets, hidden,     others,
-            {f.motion.grounded, f.motion.swimming, f.motion.verticalSpeed, f.motion.aimDistance}, steps, impacts};
+            {f.motion.grounded, f.motion.swimming, f.motion.verticalSpeed, f.motion.aimDistance}, steps, impacts, pickups};
 }
 Frame unpack(const Json& j) {
     Frame f;
@@ -83,6 +85,15 @@ Frame unpack(const Json& j) {
             if (weapon > unsigned(arena::Weapon::Nailgun) || surface == 0 || surface > unsigned(Surface::Slime))
                 throw std::out_of_range("weapon impact");
             f.impacts.push_back({e.at(0),e.at(1),e.at(2),arena::Weapon(weapon),Surface(surface),point(e.at(5)),point(e.at(6))});
+        }
+    }
+    if (j.size() > 22) {
+        const auto& pickups = j.at(22);
+        if (!pickups.is_array() || pickups.size() > n) throw std::out_of_range("pickup count");
+        for (const auto& p : pickups) {
+            const auto index = p.at(0).get<size_t>();
+            if (index >= n || (!f.pickups.empty() && index <= f.pickups.back().index)) throw std::out_of_range("pickup index");
+            f.pickups.push_back({index,p.at(1),p.at(2),p.at(3),point(p.at(4))});
         }
     }
     return f;

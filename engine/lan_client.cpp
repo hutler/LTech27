@@ -1,4 +1,5 @@
 #include "lan_wire.h"
+#include "gameplay_wire.h"
 #include "types.hpp"
 #include <utility>
 
@@ -6,7 +7,8 @@ namespace lan {
 struct Client::Impl {
     Address server;
     bool impaired;
-    bool arenaMode;
+    bool arenaMode, gameplayMode;
+    std::string worldId;
     std::unique_ptr<Socket> socket;
     std::string hello, session, resume, epoch, pending;
     unsigned player = 0, seq = 0, action = 0;
@@ -15,7 +17,7 @@ struct Client::Impl {
     std::vector<DirectX::XMFLOAT3> sounds;
     Clock::time_point lastSent{}, lastReceived{}, lastHello{};
 
-    Impl(const std::string& endpoint, bool loss,bool arena) : server(address(endpoint)), impaired(loss),arenaMode(arena) { reconnect(); }
+    Impl(const std::string& endpoint, bool loss,bool arena,bool gameplay,std::string world) : server(address(endpoint)), impaired(loss),arenaMode(arena),gameplayMode(gameplay),worldId(std::move(world)) { reconnect(); }
     void reconnect() {
         socket = std::make_unique<Socket>(address("0.0.0.0:0"), impaired);
         hello = nonce();
@@ -31,7 +33,7 @@ struct Client::Impl {
         if (j.at("type") == "welcome") {
             if (j.at("hello") != hello)
                 return;
-            if (j.at("map") != (arenaMode?"arena":"test-room")) throw std::runtime_error("Server map differs from client mode (--arena)");
+            if (j.at("map") != (worldId.empty() ? (arenaMode?"arena":gameplayMode?"gameplay-room":"test-room") : worldId)) throw std::runtime_error("Server map differs from selected client mode");
             const auto next = j.at("session").get<std::string>();
             if (!session.empty())
                 return;
@@ -53,6 +55,7 @@ struct Client::Impl {
         if (frame && tick <= frame->tick)
             return;
         Frame f;
+        if (!worldId.empty()) f.submaps=j.at("submaps").get<decltype(f.submaps)>();
         f.tick = tick;
         f.player = player;
         f.doorStep = j.at("step");
@@ -65,6 +68,7 @@ struct Client::Impl {
         f.eye = vector(j.at("eye"));
         f.aim = vector(j.at("aim"));
         f.pose = {vector(j.at("box")), vector(j.at("door")), rotation(j.at("boxQ")), rotation(j.at("doorQ"))};
+        if(gameplayMode) f.gameplay=j.at("gameplay").get<gameplay::Frame>();
         if(arenaMode) f.arena=unpackArena(j.at("arena"));
         if (auto it=j.find("patrol"); it!=j.end() && !it->is_null()) {
             room::PatrolView npc;
@@ -117,7 +121,7 @@ struct Client::Impl {
         lastSent = now;
     }
 };
-Client::Client(const std::string& addr, bool impaired,bool arenaMode) : impl_(std::make_unique<Impl>(addr, impaired,arenaMode)) {}
+Client::Client(const std::string& addr, bool impaired,bool arenaMode,bool gameplayMode,std::string worldId) : impl_(std::make_unique<Impl>(addr, impaired,arenaMode,gameplayMode,std::move(worldId))) {}
 Client::~Client() = default;
 void Client::update(room::WalkInput input) { impl_->update(input); }
 void Client::interact(const std::string& guid) {

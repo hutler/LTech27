@@ -1,4 +1,5 @@
 #include "episode_view_weapon.h"
+#include "episode_view_rules.h"
 #include "arena/world.h"
 #include "episode_host.h"
 #include <algorithm>
@@ -207,16 +208,19 @@ void ViewWeapon::update(Scene& scene, Id gun, const BarrelPose& barrel, const Ca
     const float groundSpeed = motion.grounded && !motion.swimming ? targetSpeed : 0;
     speed += (groundSpeed - speed) * (1 - std::exp(-9.f * dt));
     stride = std::fmod(stride + speed * dt * 2.7f, XM_2PI);
-    float travel = std::min(1.f, speed / 4.f);
-    float bobX = .013f * travel * std::sin(stride), bobY = .010f * travel * std::cos(2 * stride);
-    const float airOffset = alive && !motion.grounded && !motion.swimming
-                                ? std::clamp(-motion.verticalSpeed * .007f, -.052f, .043f)
-                                : 0;
+    auto& rules = viewRules();
+    if (tick - rules.lastPoll >= 6) {
+        rules.module.poll();
+        rules.lastPoll = tick;
+    }
+    const auto hand = rules.weapon(slot);
+    const auto flashProfile = rules.flash(slot);
+    const auto [bobX, bobY, airOffset] = rules.bob(speed, stride, motion.verticalSpeed,
+                                                   alive && !motion.grounded && !motion.swimming);
     jump.advance(airOffset, 15.f, dt);
-    static constexpr float impulse[]{3.5f, 1.45f, 3.9f, 4.5f};
     if (fired && alive) {
-        kick.velocity += impulse[slot];
-        flashLeft = .065f;
+        kick.velocity += hand[2];
+        flashLeft = flashProfile[2];
     } else
         flashLeft = std::max(0.f, flashLeft - dt);
     kick.advance(0, 16.f, dt);
@@ -237,13 +241,11 @@ void ViewWeapon::update(Scene& scene, Id gun, const BarrelPose& barrel, const Ca
     const auto bore = XMLoadFloat3(&barrel.forward);
     // Frame the muzzle in viewport-height units so the right-hand pose survives aspect ratio changes.
     // The heavier launchers sit slightly farther out and down than the shotgun and nailgun.
-    static constexpr XMFLOAT2 handOffset[] = {{.32f, -.47f}, {.34f, -.44f}, {.37f, -.47f}, {.39f, -.49f}};
-    const auto hand = handOffset[slot];
     const float restDepth = barrel.center.z * modelScale + .29f;
     const float halfHeight = restDepth * std::tan(camera.fov * .5f);
     const auto muzzleLocal =
-        XMVectorSet(halfHeight * hand.x + bobX + swayX.value,
-                    halfHeight * hand.y + bobY + swayY.value + jump.value + kick.value * .19f,
+        XMVectorSet(halfHeight * hand[0] + bobX + swayX.value,
+                    halfHeight * hand[1] + bobY + swayY.value + jump.value + kick.value * .19f,
                     restDepth - kick.value, 0) *
         wallScale;
     const auto aim = XMVector3Normalize(XMVectorSet(0, 0, depth, 0) - muzzleLocal);
@@ -269,18 +271,18 @@ void ViewWeapon::update(Scene& scene, Id gun, const BarrelPose& barrel, const Ca
         scene.lights.GetComponent(flashLight)->SetCastShadow(false);
     }
     if (flashLight)
-        scene.lights.GetComponent(flashLight)->intensity = alive ? 24.f * flashLeft / .065f : 0.f;
+        scene.lights.GetComponent(flashLight)->intensity = alive ? 24.f * flashLeft / std::max(.001f, flashProfile[2]) : 0.f;
     if (flashLeft > 0 && alive) {
-        const float size = slot == 1 ? .09f : slot == 3 ? .23f : .16f;
+        const float size = hand[3];
         auto roll = XMQuaternionRotationRollPitchYaw(0, 0, float(player.fired % 11) * .62f);
         transform(scene, flash, muzzle, XMQuaternionMultiply(roll, cameraQ),
-                  size * scale * (.6f + .4f * flashLeft / .065f));
+                  size * scale * (.6f + .4f * flashLeft / std::max(.001f, flashProfile[2])));
         transform(scene, flashLight, muzzle, cameraQ);
     }
     if (fired && alive) {
         stats.muzzleMask |= 1u << slot;
         float seed = float((player.fired * 37u) % 101u) / 100.f;
-        const int puffCount = slot == 1 ? 1 : 2;
+        const int puffCount = std::clamp(int(flashProfile[0]), 0, int(smoke.size()));
         for (int i = 0; i < puffCount; ++i) {
             auto& puff = smoke[nextSmoke++ % smoke.size()];
             puff.position = muzzle;
@@ -291,7 +293,7 @@ void ViewWeapon::update(Scene& scene, Id gun, const BarrelPose& barrel, const Ca
             puff.phase = seed * XM_2PI + 1.8f * i;
         }
         stats.smokeMask |= 1u << slot;
-        if (slot != 3) {
+        if (flashProfile[1]) {
             auto& shell = casings[nextCase++ % casings.size()];
             shell.position = base + vec(XMVector3Rotate(XMVectorSet(.05f, -.22f, .43f, 0) * scale, gunQ));
             shell.velocity = shooterVelocity * .8f + vec(right) * (.95f + .35f * seed) +

@@ -41,6 +41,16 @@ room::WalkInput LanPlaythrough::drive(lan::Client& net, const room::RoomMap& map
                           " ack=" + std::to_string(f->acknowledged) + " battery=" + std::to_string(f->batteries);
         room::writeAtomic(dir_ / (role_ + ".state"), text);
     }
+    if (restored_) {
+        require(firstStep_ == room::doorCheckpointTick && !f->available.count(guid_) &&
+                f->batteries == (id_ == 1 ? 1u : 0u), "invalid restored checkpoint or inventory");
+        if (!retrySent_) { net.interact(guid_); retrySent_ = true; }
+        if (f->acknowledged == 1) {
+            require(!f->accepted, "collected battery was granted again after loading");
+            retryDenied_ = true;
+        }
+        return look(f->eye, map.first("Door").position);
+    }
     if (role_ == "late") {
         require(f->doorStep > 0 && f->batteries == 0 && !f->available.count(guid_), "bad late join snapshot");
         return {};
@@ -73,6 +83,16 @@ room::WalkInput LanPlaythrough::drive(lan::Client& net, const room::RoomMap& map
                 "contested pickup result inconsistent");
         resolved_ = true;
     }
+    if (reloadTest_ && !retryDenied_) {
+        if (!retrySent_) {
+            net.interact(guid_);
+            retrySent_ = true;
+        }
+        if (f->acknowledged != 2) return look(f->eye, item);
+        require(!f->accepted && f->batteries == (winner_ ? 1u : 0u) && !f->available.count(guid_),
+                "fresh retry duplicated the battery");
+        retryDenied_ = true;
+    }
     auto point = door;
     point.x += winner_ ? 0.57f : -0.57f;
     point.z -= 1.12f;
@@ -82,7 +102,7 @@ room::WalkInput LanPlaythrough::drive(lan::Client& net, const room::RoomMap& map
         net.interact("door");
         usedDoor_ = true;
     }
-    if (usedDoor_ && !rejoined_ && f->acknowledged == 2) {
+    if (usedDoor_ && !rejoined_ && f->acknowledged == (reloadTest_ ? 3u : 2u)) {
         require(f->accepted == winner_, "door permission inconsistent with private inventory");
         if (!winner_ && !fs::exists(dir_ / "denied"))
             room::writeAtomic(dir_ / "denied", "ok");
@@ -117,15 +137,25 @@ bool LanPlaythrough::presented(const lan::Frame& f, float doorX, bool batteryVis
     const bool waiting=npc.mode==room::PatrolMode::WaitingForDoor;
     sawPatrolWait_ |= waiting && f.doorStep==0 && npc.feet.z>2.46f;
     sawPatrolCross_ |= !waiting && npc.feet.z<1.53f;
+    if (reloadTest_) {
+        phases_.emplace(f.tick, f.doorStep);
+        if (!observedForty_ && f.doorStep == room::doorCheckpointTick) {
+            require(std::abs(doorX - .96f) < .0002f, "wrong visible door position at 40%");
+            observedForty_ = true;
+            room::writeAtomic(dir_ / (role_ + ".forty"), std::to_string(f.tick));
+        }
+    }
     if (!patrolTrace_.count(f.tick)) {
         std::ostringstream line;
         line<<std::setprecision(9)<<npc.guid<<' '<<npc.target<<' '<<npc.feet.x<<' '<<npc.feet.y<<' '
             <<npc.feet.z<<' '<<npc.yaw<<' '<<waiting;
         patrolTrace_.emplace(f.tick,line.str());
     }
-    if (f.doorStep != room::doorTravelTicks || !sawPatrolCross_)
+    if (f.doorStep != room::doorTravelTicks || (!restored_ && !sawPatrolCross_))
         return false;
-    if (role_ == "late")
+    if (restored_)
+        require(observedForty_ && retryDenied_ && heard == 0, "restore replayed effects or missed the checkpoint");
+    else if (role_ == "late")
         require(heard == 0 && firstStep_ > 0 && firstStep_ < room::doorTravelTicks,
                 "invalid mid-motion late join");
     else {
@@ -143,6 +173,12 @@ bool LanPlaythrough::presented(const lan::Frame& f, float doorX, bool batteryVis
     std::ostringstream trace;
     for (const auto& [tick,line]:patrolTrace_) trace<<tick<<' '<<line<<'\n';
     room::writeAtomic(dir_ / (role_ + ".patrol"),trace.str());
-    room::writeAtomic(dir_ / (role_ + ".passed"), report+" patrolCrossed=1");
+    if (reloadTest_) {
+        require(retryDenied_ && observedForty_, "missing pickup retry or door checkpoint");
+        std::ostringstream phases;
+        for (auto [tick, phase] : phases_) phases << tick << ' ' << phase << '\n';
+        room::writeAtomic(dir_ / (role_ + ".door"), phases.str());
+    }
+    room::writeAtomic(dir_ / (role_ + ".passed"), report + (restored_ ? " restored=1" : " patrolCrossed=1"));
     return true;
 }

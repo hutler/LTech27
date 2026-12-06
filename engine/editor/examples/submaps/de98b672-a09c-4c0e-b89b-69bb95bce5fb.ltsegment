@@ -1,0 +1,29 @@
+{
+    "format": "ltech.segment",
+    "id": "de98b672-a09c-4c0e-b89b-69bb95bce5fb",
+    "name": "Main",
+    "records": {
+        "21929977-1e0f-40c3-85b5-bbc32e994d11": {
+            "type": "StreamTrigger",
+            "name": "Entrance to West",
+            "min": [2.4, -0.5, -3.85],
+            "max": [5.5, 2.5, -3.05],
+            "target": "West"
+        },
+        "92518546-fd2b-4613-b7f5-b187032f4189": {
+            "max": [
+                2,
+                1.5,
+                -1.5
+            ],
+            "min": [
+                1,
+                0,
+                -2.5
+            ],
+            "name": "Box Brush",
+            "type": "BoxBrush"
+        }
+    },
+    "version": 1
+}

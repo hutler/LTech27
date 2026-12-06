@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "entities": [
+    {"guid":"9e25d0f0-f356-4514-93aa-4f70e1c2358d","class":"quake.shotgun_pickup","origin":[4.1,0.82,-3.0]},
+    {"guid":"b6f5305b-a99b-46c9-b820-38162049682f","class":"quake.ogre","origin":[4.1,0.02,1.3],"yaw":3.14159265}
+  ]
+}
+

@@ -4,8 +4,9 @@
 
 namespace room {
 struct RoomSave {
-    std::string doorGuid, boxGuid;
-    unsigned tick = 0, doorStep = 0;
+    std::string doorGuid, boxGuid, gameplay;
+    unsigned tick = 0;
+    float doorStep = 0;
     bool doorActivated = false;
     DirectX::XMFLOAT3 eye{}, aim{}, playerVelocity{}, box{}, boxVelocity{};
     DirectX::XMFLOAT4 boxRotation{};

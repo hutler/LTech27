@@ -30,6 +30,13 @@ static wi::ecs::Entity body(Scene& scene, const Placement& p) {
 PhysicsRoom::PhysicsRoom() {
     scene_.weather.gravity = XMFLOAT3(0, -10, 0);
 }
+wi::ecs::Entity PhysicsRoom::addStaticBox(const std::array<float,3>& low,const std::array<float,3>& high) {
+    Placement p;
+    p.type="StaticBox";
+    p.position={(low[0]+high[0])*.5f,(low[1]+high[1])*.5f,(low[2]+high[2])*.5f};
+    p.half={(high[0]-low[0])*.5f,(high[1]-low[1])*.5f,(high[2]-low[2])*.5f};
+    return body(scene_,p);
+}
 PhysicsRoom::PhysicsRoom(const RoomMap& map) : PhysicsRoom() {
     closedDoor_=map.first("Door");
     recoverBelowSpawn_=true;
@@ -149,7 +156,7 @@ void PhysicsRoom::setWalkerVelocity(wi::ecs::Entity walker, XMFLOAT3 velocity) {
 }
 XMFLOAT3 PhysicsRoom::boxVelocity() { return wi::physics::GetVelocity(*scene_.rigidbodies.GetComponent(box_)); }
 
-void PhysicsRoom::restore(unsigned tick, unsigned doorStep, wi::ecs::Entity walker, XMFLOAT3 eye, XMFLOAT3 velocity,
+void PhysicsRoom::restore(unsigned tick, float doorStep, wi::ecs::Entity walker, XMFLOAT3 eye, XMFLOAT3 velocity,
                           XMFLOAT3 crate, DirectX::XMFLOAT4 rotation, XMFLOAT3 crateVelocity) {
     auto* player = scene_.transforms.GetComponent(walker);
     player->translation_local = {eye.x, eye.y - eyeHeight, eye.z};
@@ -174,7 +181,7 @@ void PhysicsRoom::restore(unsigned tick, unsigned doorStep, wi::ecs::Entity walk
     ticks_ = tick;
 }
 
-void PhysicsRoom::setDoor(unsigned doorStep) {
+void PhysicsRoom::setDoor(float doorStep) {
     const float open = float(doorStep) / doorTravelTicks;
     auto* transform = scene_.transforms.GetComponent(door_);
     transform->translation_local.x = closedDoor_.position.x + closedDoor_.travel * open;
@@ -182,7 +189,7 @@ void PhysicsRoom::setDoor(unsigned doorStep) {
     transform->UpdateTransform();
 }
 
-void PhysicsRoom::step(unsigned doorStep) {
+void PhysicsRoom::step(float doorStep) {
     ++ticks_;
     if (door_) setDoor(doorStep);
     updatePhysics();

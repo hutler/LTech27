@@ -1,0 +1,27 @@
+{
+    "format": "ltech.segment",
+    "id": "c72c9b84-ad4e-47f8-808d-c55698225db0",
+    "name": "West",
+    "records": {
+        "e67ca9c8-4cf5-4851-a2a9-52108518c423": {
+            "max": [
+                2,
+                2.25,
+                -1.5
+            ],
+            "min": [
+                1,
+                1.75,
+                -2.5
+            ],
+            "name": "West ledge",
+            "type": "BoxBrush"
+        },
+        "west-lamp": {
+            "intensity": 3,
+            "name": "West lamp",
+            "type": "example.light"
+        }
+    },
+    "version": 1
+}

@@ -14,7 +14,7 @@ Vec cross(Vec a, Vec b);
 float enemyChest(Species kind);
 enum class Attack { Shot, Grenade, Lightning, Bite, Slash, Spike, Throw };
 struct EnemyStats {int hp;float chest,reach,speed,radius,height;unsigned windup,recovery;int damage;Attack attack;};
-const EnemyStats& enemyStats(Species kind);
+EnemyStats enemyStats(Species kind);
 struct Spawn {
     Species species;
     Vec feet;
@@ -41,7 +41,7 @@ struct Gun {
     unsigned cooldown;
     int ammo;
 };
-const Gun& gun(Weapon weapon);
+Gun gun(Weapon weapon);
 class PlayerController {
   public:
     static Vec velocity(Vec current, Vec wish, bool grounded, bool jump);
@@ -57,12 +57,13 @@ class World {
         effect(Effect::Impact, origin, origin + unit(velocity) * .3f, AttackCue::BossThrow);
     }
     void armor(Actor id,int value){auto& a=players_.at(id).armor;a=std::max(a,value);}
-    void empower(Actor id,bool offense){auto& p=players_.at(id);(offense?p.quadUntil:p.protectedUntil)=tick_+1800;}
+    void empower(Actor id, bool offense);
     void connect(Actor id, Vec spawn);
     void disconnect(Actor id);
     void forget(Actor id);
     void command(Actor id, Command input, Vec aim);
     bool alive(Actor id) const;
+    void beginTick();
     void step(Space& space);
     Frame view(Actor recipient) const;
     unsigned fired(Actor id)const{return players_.at(id).view.fired;}
@@ -98,6 +99,7 @@ class World {
     };
     unsigned tick_ = 0, wave_ = 1, nextWave_ = 0, serial_ = 0;
     bool waves_;
+    bool tickPrepared_ = false;
     std::map<Actor, Player> players_;
     std::vector<Enemy> enemies_;
     std::vector<Projectile> shots_;

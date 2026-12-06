@@ -1,7 +1,10 @@
 #include "episode_host.h"
+#include "episode_rules.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include "json.hpp"
+#include <fstream>
 
 namespace episode {
 using arena::Vec;
@@ -36,35 +39,52 @@ bool adjacent(const Brush& a, const Brush& b) {
     return a.mins.x <= b.maxs.x + .03f && b.mins.x <= a.maxs.x + .03f && a.mins.y <= b.maxs.y + .03f &&
            b.mins.y <= a.maxs.y + .03f && a.mins.z <= b.maxs.z + .03f && b.mins.z <= a.maxs.z + .03f;
 }
-std::vector<arena::Spawn> enemySpawns(const Data& d) {
+std::vector<arena::Spawn> enemySpawns(const Data& d, MapRules& rules) {
     std::vector<arena::Spawn> spawns;
     for (size_t i = 0; i < d.entities.size(); ++i) {
         const auto& e = d.entities[i];
         auto c = e.get("classname");
         if (!enabled(e) || !begins(c, "monster_") || c == "monster_boss")
             continue;
-        static const std::map<std::string, arena::Species> kinds = {
-            {"monster_army", arena::Species::Grunt},    {"monster_enforcer", arena::Species::Grunt},
-            {"monster_dog", arena::Species::Dog},
-            {"monster_ogre", arena::Species::Ogre},     {"monster_zombie", arena::Species::Zombie},
-            {"monster_knight", arena::Species::Knight}, {"monster_wizard", arena::Species::Wizard},
-            {"monster_demon1", arena::Species::Fiend},  {"monster_shambler", arena::Species::Shambler}};
-        auto kind = kinds.at(c);
+        const int species = rules.species(c.c_str());
+        if (species < 0 || species > int(arena::Species::Zombie))
+            throw std::runtime_error("Unknown scripted monster type: " + c);
+        auto kind = static_cast<arena::Species>(species);
         spawns.push_back({kind, e.origin + Vec{0, -.7f, 0}, std::to_string(i)});
     }
     return spawns;
 }
 } // namespace
+void PlacedPickup::apply(Data& data) const {
+    if (model.empty() || model.size() > 96 || model.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != model.npos ||
+        key.empty() || classname.empty() || !std::isfinite(origin.x) || !std::isfinite(origin.y) || !std::isfinite(origin.z) ||
+        index >= 8192 || index > data.entities.size())
+        throw std::runtime_error("Invalid scripted pickup descriptor");
+    if (index == data.entities.size()) {
+        Entity entity;
+        entity.origin = origin;
+        entity.fields["classname"] = classname;
+        data.entities.push_back(std::move(entity));
+    }
+    auto& entity = data.entities.at(index);
+    if (entity.brush >= 0 || entity.get("classname") != classname)
+        throw std::runtime_error("Scripted pickup disagrees with map placement: " + key);
+    entity.fields["ltech_pickup_model"] = model;
+    entity.fields["ltech_placement"] = key;
+}
 struct Campaign::Level {
     Data map;
+    MapRules rules;
     room::PhysicsRoom physics;
     room::ArenaHost combat;
     struct Object {
         std::string type;
+        TouchKind touch = TouchKind::None;
         wi::ecs::Entity body{};
         Vec offset{}, rest{}, active{}, goal{}, corner{};
         bool on = false, spent = false, moving = false, shown = true;
-        bool firstLeg = false;
+        bool firstLeg = false, registeredPickup = false;
+        int scriptState = 0;
         int next = 0, count = 0, train = -1;
         unsigned lastUse = 0;
     };
@@ -86,6 +106,7 @@ struct Campaign::Level {
     };
     std::map<int, Player> players;
     std::vector<Object> objects;
+    std::vector<PlacedPickup> pickups;
     std::map<std::string, std::vector<int>> targets;
     std::map<wi::ecs::Entity, int> byBody;
     struct Event {
@@ -101,8 +122,46 @@ struct Campaign::Level {
     bool bossAwake = false;
     bool& rune;
     std::string message, change;
+    void placePickups() {
+        std::set<std::string> keys;
+        auto bind = [&](PlacedPickup pickup) {
+            if (!keys.insert(pickup.key).second) throw std::runtime_error("Duplicate pickup: " + pickup.key);
+            pickup.apply(map);
+            pickups.push_back(std::move(pickup));
+        };
+        for (size_t i = 0; i < map.entities.size(); ++i) {
+            const auto& e = map.entities[i];
+            if (e.brush >= 0) continue;
+            const auto name = e.get("classname");
+            const auto model = rules.model(name.c_str());
+            if (!model.empty()) bind({i, "bsp/" + std::to_string(i), name, model, e.origin});
+        }
+        auto source = map.entities.front().get("ltech_source_map");
+        if (source.empty()) source = map.name;
+        if (source.empty() || source.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=source.npos)
+            throw std::runtime_error("Invalid source map name");
+        const auto layout=script::gameDirectory()/"maps"/(source+".json");
+        if (std::filesystem::exists(layout)) {
+            std::ifstream input(layout);
+            const auto doc=nlohmann::json::parse(input);
+            if (doc.at("version")!=1) throw std::runtime_error("Unsupported layout "+layout.string());
+            for (const auto& entry:doc.at("entities")) {
+                const auto classname=entry.at("class").get<std::string>();
+                const auto pos=entry.at("origin").get<std::array<float,3>>();
+                bind({map.entities.size(),entry.at("guid"),classname,rules.model(classname.c_str()),{pos[0],pos[1],pos[2]}});
+            }
+        }
+        const int count = rules.placementCount();
+        for (int i = 0; i < count; ++i) {
+            if (rules.placementLevel(i) != source) continue;
+            auto name = rules.placementClass(i);
+            bind({map.entities.size(), rules.placementKey(i), name, rules.model(name.c_str()), rules.placementOrigin(i)});
+        }
+    }
     explicit Level(Data d, bool& r)
-        : map(std::move(d)), combat(physics, enemySpawns(map)), objects(map.entities.size()), rune(r) {
+        : map(std::move(d)), combat(physics, enemySpawns(map, rules)), rune(r) {
+        placePickups();
+        objects.resize(map.entities.size());
         if (map.name == "e1m8")
             physics.setGravity(-3.125f);
         for (int i = 0; i < int(objects.size()); ++i) {
@@ -113,6 +172,10 @@ struct Campaign::Level {
             o.shown = !o.spent;
             if (o.spent)
                 continue;
+            o.registeredPickup = !e.get("ltech_pickup_model").empty();
+            if (o.registeredPickup) o.scriptState = rules.registeredSpawn(o.type.c_str(), e.get("ltech_placement").c_str());
+            o.touch = o.registeredPickup ? TouchKind::Pickup : static_cast<TouchKind>(rules.spawnTouch(o.type.c_str(), e.brush >= 0,
+                                                            !e.get("targetname").empty(), e.number("health")));
             if (map.name == "e1m1" && o.type == "light" && !e.get("targetname").empty() && (int(e.number("spawnflags")) & 1))
                 o.shown = false;
             if (auto t = e.get("targetname"); !t.empty())
@@ -126,7 +189,7 @@ struct Campaign::Level {
                 continue;
             auto& b = map.brushes.at(e.brush);
             const bool door = begins(o.type, "func_door"), plat = o.type == "func_plat";
-            bool mover = door || plat || o.type == "func_button" || o.type == "func_train";
+            bool mover = rules.isMover(o.type.c_str());
             if (o.type == "worldspawn" || o.type == "func_wall" || mover || o.type == "func_bossgate") {
                 o.body = physics.addBrush(b.triangles, mover);
                 if (o.body)
@@ -288,7 +351,11 @@ struct Campaign::Level {
             o.shown = !o.shown;
             return;
         }
-        if (c == "trigger_changelevel") {
+        const auto trigger = rules.trigger(c.c_str(), o.count, o.next, stepNo, e.number("wait", .2f));
+        const auto action = static_cast<TriggerUse>(trigger[0]);
+        o.count = trigger[1];
+        o.next = trigger[2];
+        if (action == TriggerUse::ChangeLevel) {
             auto dest = e.get("map");
             if (!dest.empty() && dest == map.entities.front().get("ltech_demo_exit")) {
                 change = dest;
@@ -335,24 +402,20 @@ struct Campaign::Level {
                 say("Chthon struck " + std::to_string(bossHits) + "/3");
             return;
         }
-        if (c == "func_train") {
-            o.next = stepNo + 1;
-            return;
-        }
-        if (begins(c, "func_door") || c == "func_button" || c == "func_plat") {
-            if (c == "func_door_secret" && (o.moving || o.firstLeg))
-                return;
-            if (c == "func_door" && (((flags & 8) && !(keys & 2)) || ((flags & 16) && !(keys & 1)))) {
-                say(flags & 8 ? "Gold key required" : "Silver key required");
-                return;
-            }
-            if (o.on) {
-                if (c == "func_door" && (flags & 32) && depth > 0)
-                    move(i, false);
-                return;
+        if (rules.isMover(c.c_str())) {
+            const auto response = static_cast<MoverUse>(rules.moverUse(c.c_str(), flags, keys, depth,
+                                                                       o.on, o.firstLeg || o.moving));
+            switch (response) {
+                case MoverUse::Ignore: return;
+                case MoverUse::GoldKey: say("Gold key required"); return;
+                case MoverUse::SilverKey: say("Silver key required"); return;
+                case MoverUse::Close: move(i, false); return;
+                case MoverUse::StartTrain: o.next = stepNo + 1; return;
+                case MoverUse::Open: case MoverUse::OpenLinked: break;
+                default: return;
             }
             move(i, true);
-            if (c == "func_door" && !(flags & 4))
+            if (response == MoverUse::OpenLinked)
                 for (int j = 0; j < int(objects.size()); ++j) {
                     if (j != i && objects[j].type == c && !objects[j].spent &&
                         adjacent(map.brushes[e.brush], map.brushes[map.entities[j].brush]))
@@ -361,9 +424,7 @@ struct Campaign::Level {
             fire(i, id, depth);
             return;
         }
-        if (c == "trigger_counter" && --o.count > 0)
-            return;
-        if (c == "trigger_teleport") {
+        if (action == TriggerUse::Teleport) {
             auto t = targets.find(e.get("target"));
             if (t == targets.end() || !players.count(id))
                 return;
@@ -380,15 +441,8 @@ struct Campaign::Level {
             p.teleportUntil = stepNo + 30;
             return;
         }
-        if (c == "trigger_once" || c == "trigger_secret" || c == "trigger_counter")
-            o.spent = true;
-        if (c == "trigger_multiple") {
-            if (stepNo < o.next)
-                return;
-            o.next = stepNo + int(60 * e.number("wait", .2f));
-        }
-        if (c == "trigger_relay" || c == "trigger_once" || c == "trigger_secret" || c == "trigger_counter" ||
-            c == "trigger_multiple")
+        if (action == TriggerUse::ConsumeAndFire) o.spent = true;
+        if (action == TriggerUse::Fire || action == TriggerUse::ConsumeAndFire)
             fire(i, id, depth);
     }
     void movers() {
@@ -416,27 +470,16 @@ struct Campaign::Level {
             }
             if (!o.moving)
                 continue;
-            auto delta = o.goal - o.offset;
-            float dist = arena::length(delta);
-            float speed = e.number("speed", o.type == "func_plat" ? 150 : 100) / (32 * 60);
-            o.offset = dist <= speed ? o.goal : o.offset + delta * (speed / dist);
+            const auto motion = rules.move(o.type.c_str(),o.offset, o.goal, e.number("speed", o.type == "func_plat" ? 150 : 100));
+            o.offset = {motion[0], motion[1], motion[2]};
             physics.setBrushOffset(o.body, o.offset);
-            if (dist > speed)
-                continue;
+            if (!motion[3]) continue;
             o.moving = false;
-            if (o.firstLeg) {
-                o.next = stepNo + 60;
-                continue;
-            }
-            float wait = o.type == "func_train" && o.train >= 0
+            const float wait = o.type == "func_train" && o.train >= 0
                              ? map.entities[o.train].number("wait")
                              : e.number("wait", o.type == "func_door_secret" ? 5 : 3);
-            if (o.type == "func_door_secret" && (int(e.number("spawnflags")) & 1))
-                wait = -1;
-            if (o.type == "func_door" && (int(e.number("spawnflags")) & 56))
-                wait = -1;
-            if ((o.type == "func_train" || o.on) && wait >= 0)
-                o.next = stepNo + std::max(1, int(wait * 60));
+            const int delay = rules.wait(o.type.c_str(), int(e.number("spawnflags")), o.firstLeg, o.on, wait);
+            if (delay > 0) o.next = stepNo + delay;
         }
     }
     void interact(int id, int i) {
@@ -446,64 +489,46 @@ struct Campaign::Level {
         auto& c = o.type;
         if (o.spent || !combat.alive(id))
             return;
-        if (e.brush >= 0) {
-            auto& b = map.brushes[e.brush];
-            if (c == "func_door" || c == "func_plat" || c == "func_button") {
-                if (!e.get("targetname").empty() || e.number("health") > 0 ||
-                    !inside(b, o.offset, p.feet, .34f))
-                    return;
-                if (!o.on)
-                    use(i, id);
-                else if (o.next > 0)
-                    o.next = stepNo + 120;
-            } else if (begins(c, "trigger_") && inside(b, {}, p.feet, .06f)) {
-                if (!e.get("targetname").empty())
-                    return;
-                if (c == "trigger_push" && p.body) {
-                    auto d = direction(e.number("angle"));
-                    physics.setWalkerVelocity(p.body, xyz(d * (e.number("speed", 1000) / 32)));
-                } else if (c == "trigger_hurt") {
-                    if (stepNo % 30 == 0)
-                        combat.harm(id, int(e.number("dmg", 10)));
-                } else
-                    use(i, id);
+        if (o.touch == TouchKind::None) return;
+        if (o.touch == TouchKind::Mover || o.touch == TouchKind::Trigger) {
+            const bool mover = o.touch == TouchKind::Mover;
+            if (e.brush < 0 || !inside(map.brushes.at(e.brush), mover ? o.offset : Vec{}, p.feet, mover ? .34f : .06f)) return;
+            const auto [action, amount] = rules.brushTouch(c.c_str(), int(o.touch), o.on, o.next, bool(p.body),
+                                                           stepNo, e.number("speed", 1000), e.number("dmg", 10));
+            switch (static_cast<TouchAction>(int(action))) {
+                case TouchAction::Use: use(i, id); break;
+                case TouchAction::PostponeClose: o.next = stepNo + int(amount); break;
+                case TouchAction::Push:
+                    if (p.body) physics.setWalkerVelocity(p.body, xyz(direction(e.number("angle")) * amount));
+                    break;
+                case TouchAction::Hurt: combat.harm(id, int(amount)); break;
+                default: break;
             }
             return;
         }
-        if (!begins(c, "item_") && !begins(c, "weapon_"))
-            return;
+        if (o.touch != TouchKind::Pickup) return;
         auto diff = p.feet + Vec{0, .65f, 0} - e.origin;
-        if (std::hypot(diff.x, diff.z) > 1.05f || std::abs(diff.y) > 1.6f)
-            return;
-        if (c == "item_key1")
-            keys |= 1;
-        else if (c == "item_key2")
-            keys |= 2;
-        else if (c == "item_sigil")
-            rune = true;
-        else if (c == "item_health")
-            combat.supply(id, 25, -1, 0);
-        else if (begins(c, "item_armor"))
-            combat.armor(id, c == "item_armor1" ? 100 : c == "item_armor2" ? 150 : 200);
-        else if (c == "item_artifact_envirosuit")
-            p.swimSuit = stepNo + 1800;
-        else if (c == "item_artifact_invulnerability" || c == "item_artifact_super_damage")
-            combat.empower(id, c == "item_artifact_super_damage");
-        else if (c == "item_rockets") {
-            combat.supply(id, 0, 2, 5);
-            combat.supply(id, 0, 3, 5);
-        } else if (begins(c, "weapon_") || c == "item_spikes" || c == "item_shells") {
-            int slot = c == "item_spikes" || c.find("nail") != c.npos ? 1
-                       : c.find("grenade") != c.npos                  ? 2
-                       : c.find("rocket") != c.npos                   ? 3
-                                                                      : 0;
-            combat.supply(id, 0, slot, slot == 1 ? 25 : slot == 0 ? 10 : 5);
+        const auto [reward, amount, slots, message] = o.registeredPickup ? rules.registeredTouch(c.c_str(), o.scriptState, diff)
+                                                                        : rules.pickup(c.c_str(), diff);
+        switch (static_cast<Reward>(reward)) {
+            case Reward::Consume: break;
+            case Reward::Key: keys |= amount; break;
+            case Reward::Rune: rune = true; break;
+            case Reward::Health: combat.supply(id, amount, -1, 0); break;
+            case Reward::Armor: combat.armor(id, amount); break;
+            case Reward::Suit: p.swimSuit = stepNo + amount; break;
+            case Reward::Power: combat.empower(id, amount != 0); break;
+            case Reward::Ammo:
+                for (int slot = 0; slot < 4; ++slot)
+                    if (slots & (1 << slot)) combat.supply(id, 0, slot, amount);
+                break;
+            default: return;
         }
         o.spent = true;
         o.shown = false;
         fire(i, id, 0);
-        if (c == "item_key1" || c == "item_key2" || c == "item_sigil")
-            say(c == "item_sigil" ? "Rune of Earth Magic" : c == "item_key1" ? "Silver key" : "Gold key");
+        static constexpr const char* messages[]{"", "Silver key", "Gold key", "Rune of Earth Magic"};
+        if (message > 0 && message < 4) say(messages[message]);
     }
     Surface floorMaterial(Vec point) const {
         float tolerance = .13f;
@@ -578,6 +603,8 @@ struct Campaign::Level {
         gait.liquid = wet;
     }
     void run() {
+        combat.beginTick();
+        if (stepNo % 6 == 0) rules.module.poll();
         ++stepNo;
         impacts.erase(std::remove_if(impacts.begin(),impacts.end(),[&](const WeaponImpact& e) {
             return unsigned(stepNo)-e.tick >= 18;
@@ -616,12 +643,13 @@ struct Campaign::Level {
                 physics.setWalkerVelocity(p.body, v);
             }
             int contents = map.contents(p.feet + Vec{0, .72f, 0});
-            if (contents <= -3 && contents >= -5) {
+            const auto liquid = rules.liquid(contents, p.aim.y, w.forward, p.input.swimUp,
+                                             p.swimSuit >= unsigned(stepNo), stepNo);
+            if (liquid[0]) {
                 auto velocity = physics.walkerVelocity(p.body);
-                velocity.y = p.input.swimUp ? 4.f : std::clamp(p.aim.y * w.forward * 5.f, -4.f, 4.f);
+                velocity.y = liquid[1];
                 physics.setWalkerVelocity(p.body, velocity);
-                if (contents < -3 && stepNo % 30 == 0 && p.swimSuit < unsigned(stepNo))
-                    combat.harm(id, contents == -5 ? 25 : 8);
+                if (liquid[2] > 0) combat.harm(id, int(liquid[2]));
             }
         }
         physics.step(0);
@@ -652,10 +680,7 @@ struct Campaign::Level {
                         auto& c = objects[i].type;
                         const int flags = int(e.number("spawnflags"));
                         const bool direct = e.get("targetname").empty();
-                        const bool secret =
-                            c == "func_door_secret" && !(flags & 8) && (direct || (flags & 16));
-                        if (secret || (c != "func_door_secret" && direct &&
-                                       (e.number("health") > 0 || c == "func_button")))
+                        if (rules.directUse(c.c_str(), flags, direct, e.number("health")))
                             use(i, id);
                     }
                 }
@@ -739,6 +764,7 @@ Frame Campaign::view(int id) const {
     f.motion = p.motion;
     f.footsteps = l.footsteps;
     f.impacts = l.impacts;
+    f.pickups = l.pickups;
     f.combat = l.combat.view(id);
     f.rune = rune_;
     f.finished = finished_;
@@ -757,6 +783,12 @@ Frame Campaign::view(int id) const {
 }
 const Data& Campaign::data() const {
     return level_->map;
+}
+const Input& Campaign::input(int player) const { return level_->players.at(player).input; }
+bool Campaign::overlapsPickup(Vec feet, size_t index) const {
+    const auto& object = level_->objects.at(index);
+    const auto delta = feet + Vec{0,.65f,0} - level_->map.entities.at(index).origin;
+    return object.registeredPickup && level_->rules.registeredTouch(object.type.c_str(), object.scriptState, delta)[0] != 0;
 }
 void Campaign::relocate(int id, Vec feet) {
     level_->warp(id, feet);

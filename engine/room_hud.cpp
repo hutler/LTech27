@@ -78,3 +78,18 @@ void RoomHud::playPickup(DirectX::XMFLOAT3 emitter, DirectX::XMFLOAT3 eye, Direc
     wi::audio::Play(&voice_);
     ++plays_;
 }
+void RoomHud::gameplayStatus(const gameplay::Frame& f,bool paused) {
+    std::wstring text=f.equipped.empty()?L"Без оружия":std::wstring(f.equipped.begin(),f.equipped.end())+L"   "+std::to_wstring(f.rounds);
+    text=L"HP "+std::to_wstring(f.playerHp)+L"    "+text;
+    for(const auto& p:f.placements) if(p.role==3) {
+        text+=L"     "+std::wstring(p.title.begin(),p.title.end())+L"   "+std::to_wstring(p.hp)+L" HP";
+        if (p.enemy.mode==gameplay::Dead) text+=L" · повержен";
+        else if (p.enemy.target) text+=L" → игрок "+std::to_wstring(p.enemy.target);
+    }
+    inventory_.SetText(text);
+    if (!paused) controls_.SetText(L"WASD — движение    E — подобрать    ЛКМ / F — огонь");
+    if(!paused && !f.focus.empty()) {
+        for(const auto& p:f.placements) if(p.guid==f.focus) prompt_.SetText(L"[E]  "+std::wstring(p.title.begin(),p.title.end()));
+        prompt_.SetHidden(false);
+    }
+}

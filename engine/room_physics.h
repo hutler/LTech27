@@ -11,6 +11,8 @@ public:
     void setGravity(float gravity){scene_.weather.gravity.y=gravity;}
     void setFlying(wi::ecs::Entity id){scene_.rigidbodies.GetComponent(id)->character.gravityFactor=0;}
     explicit PhysicsRoom(const RoomMap& map);
+    wi::ecs::Entity addStaticBox(const std::array<float,3>& low,const std::array<float,3>& high);
+    void removeStaticBox(wi::ecs::Entity id) { scene_.Entity_Remove(id); }
     wi::ecs::Entity addBrush(const std::vector<arena::Vec>& triangles,bool movable);
     void setBrushOffset(wi::ecs::Entity brush,arena::Vec offset);
     void teleport(wi::ecs::Entity body,DirectX::XMFLOAT3 feet);
@@ -29,18 +31,18 @@ public:
     void walk(wi::ecs::Entity walker, DirectX::XMFLOAT3 direction, float speed = 3.2f);
     DirectX::XMFLOAT3 walkerEye(wi::ecs::Entity walker);
     float solidDistance(DirectX::XMFLOAT3 eye, DirectX::XMFLOAT3 direction, float maximum) const;
-    void step(unsigned doorStep);
+    void step(float doorStep);
     bool lookingAtDoor(DirectX::XMFLOAT3 eye, DirectX::XMFLOAT3 aim, float reach) const;
     DirectX::XMFLOAT3 walkerVelocity(wi::ecs::Entity walker);
     DirectX::XMFLOAT3 boxVelocity();
-    void restore(unsigned tick, unsigned doorStep, wi::ecs::Entity walker, DirectX::XMFLOAT3 eye, DirectX::XMFLOAT3 velocity,
+    void restore(unsigned tick, float doorStep, wi::ecs::Entity walker, DirectX::XMFLOAT3 eye, DirectX::XMFLOAT3 velocity,
         DirectX::XMFLOAT3 crate, DirectX::XMFLOAT4 rotation, DirectX::XMFLOAT3 crateVelocity);
     Pose pose();
     bool rayHitsDoor(float x) const;
     std::string pickupAt(DirectX::XMFLOAT3 position) const;
     unsigned ticks() const { return ticks_; }
 private:
-    void setDoor(unsigned doorStep);
+    void setDoor(float doorStep);
     void updatePhysics();
     wi::scene::Scene scene_;
     wi::ecs::Entity box_{}, door_{};

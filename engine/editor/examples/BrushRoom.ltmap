@@ -1,0 +1,20 @@
+{
+    "baseScene": "test-room.wiscene",
+    "format": "ltech.world",
+    "script": "BrushRoom.das",
+    "id": "ed98c0e8-7b6f-4f8e-8536-e5343124d94e",
+    "segments": [
+        {
+            "file": "submaps/de98b672-a09c-4c0e-b89b-69bb95bce5fb.ltsegment",
+            "id": "de98b672-a09c-4c0e-b89b-69bb95bce5fb",
+            "name": "Main"
+        },
+        {
+            "file": "submaps/c72c9b84-ad4e-47f8-808d-c55698225db0.ltsegment",
+            "id": "c72c9b84-ad4e-47f8-808d-c55698225db0",
+            "name": "West"
+        }
+    ],
+    "startup": "de98b672-a09c-4c0e-b89b-69bb95bce5fb",
+    "version": 1
+}

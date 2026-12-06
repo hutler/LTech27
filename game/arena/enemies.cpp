@@ -1,4 +1,5 @@
 #include "world.h"
+#include "script_rules.h"
 #include <algorithm>
 #include <cmath>
 
@@ -25,52 +26,29 @@ void World::Enemy::think(World& world, Space& space) {
             target = id;
             toward = delta;
         }
-    if (!target) {
-        v.intent = Intent::Idle;
-        windup = 0;
-        space.moveEnemy(v.id, {}, 0);
-        return;
-    }
-    v.yaw = std::atan2(toward.x, toward.z);
-    const auto& stats=enemyStats(v.kind);
-    if (best > stats.reach) {
-        v.intent = Intent::Pursue;
-        windup = 0;
-        space.moveEnemy(v.id, v.kind==Species::Wizard?unit(toward):unit({toward.x, 0, toward.z}), stats.speed);
-        return;
-    }
-    space.moveEnemy(v.id, {}, 0);
-    if (world.tick_ < nextAttack) {
-        v.intent = world.tick_ + 65 > nextAttack ? Intent::Idle : Intent::Attack;
-        return;
-    }
-    if (!windup || this->target != target) {
-        this->target = target;
-        windup = world.tick_ + stats.windup;
-    }
-    v.intent = Intent::Windup;
-    if (world.tick_ < windup)
-        return;
-    windup = 0;
-    v.intent = Intent::Attack;
-    if (v.kind == Species::Ogre && best > 2.2f) {
-        if (world.shots_.size() < 40) {
-            world.launch(Missile::Grenade, v.id, eye, unit(toward) * 11 + Vec{0, 4, 0});
-            world.effect(Effect::Impact, eye, eye + unit(toward) * .3f, AttackCue::OgreGrenade);
-        }
-    } else if(stats.attack==Attack::Throw || stats.attack==Attack::Spike){
-        if (world.shots_.size() < 40) {
-            world.launch(Missile::Nail,v.id,eye,unit(toward)*(stats.attack==Attack::Throw?9.f:16.f));
-            world.effect(Effect::Impact, eye, eye + unit(toward) * .3f,
-                         stats.attack == Attack::Throw ? AttackCue::ZombieThrow : AttackCue::WizardSpike);
-        }
+    auto& rules = combatRules();
+    const auto stats = enemyStats(v.kind);
+    const auto decision = rules.think(target, best, stats.reach, int(world.tick_), this->target,
+                                      int(windup), int(nextAttack), int(stats.windup), int(stats.recovery));
+    const bool strike = decision[3] != int(nextAttack);
+    v.intent = static_cast<Intent>(decision[0]);
+    this->target = decision[1];
+    windup = unsigned(decision[2]);
+    nextAttack = unsigned(decision[3]);
+    if (target) v.yaw = std::atan2(toward.x, toward.z);
+    const bool pursue = v.intent == Intent::Pursue;
+    const Vec walk = v.kind == Species::Wizard ? toward : Vec{toward.x, 0, toward.z};
+    space.moveEnemy(v.id, pursue ? unit(walk) : Vec{}, pursue ? stats.speed : 0);
+    if (!strike) return;
+    const auto [missile, speed, effect, cue] = rules.attack(int(v.kind), best);
+    if (missile >= 0) {
+        if (world.shots_.size() >= 40 || missile > int(Missile::Rocket)) return;
+        const auto arc = missile == int(Missile::Grenade) ? Vec{0, 4, 0} : Vec{};
+        world.launch(Missile(missile), v.id, eye, unit(toward) * float(speed) + arc);
+        world.effect(Effect(effect), eye, eye + unit(toward) * .3f, AttackCue(cue));
     } else {
-        const auto effect=stats.attack==Attack::Lightning?Effect::Lightning:stats.attack==Attack::Shot?Effect::Tracer:Effect::Impact;
-        static constexpr AttackCue cues[] = {AttackCue::GruntShot, AttackCue::OgreSaw, AttackCue::ShamblerBolt,
-            AttackCue::Bite, AttackCue::KnightSlash, AttackCue::WizardSpike, AttackCue::FiendClaw, AttackCue::ZombieThrow};
-        world.effect(effect, eye, eye+toward, cues[size_t(v.kind)]);
-        world.damage(space,target,v.id,stats.damage);
+        world.effect(Effect(effect), eye, eye + toward, AttackCue(cue));
+        world.damage(space, target, v.id, stats.damage);
     }
-    nextAttack = world.tick_+stats.recovery;
 }
 } // namespace arena

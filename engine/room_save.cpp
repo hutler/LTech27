@@ -28,13 +28,16 @@ uint64_t integer(const json& j, uint64_t limit) {
 void writeSave(const RoomSave& s, const std::filesystem::path& path) {
     json doc = {
         {"format","ltech.room.save"}, {"version",2}, {"map","test-room"}, {"tick",s.tick},
-        {"door",{{"guid",s.doorGuid},{"activated",s.doorActivated},{"step",s.doorStep}}},
+        {"door",{{"guid",s.doorGuid},{"activated",s.doorActivated},{"step",static_cast<unsigned>(s.doorStep)}}},
         {"crate",{{"guid",s.boxGuid},{"position",vec(s.box)},{"rotation",quat(s.boxRotation)},{"velocity",vec(s.boxVelocity)}}},
         {"player",{{"eye",vec(s.eye)},{"aim",vec(s.aim)},{"velocity",vec(s.playerVelocity)}}},
         {"inventory",{{"battery",s.inventory.count(pickup::ItemKind::Battery)},{"keycard",s.inventory.count(pickup::ItemKind::Keycard)},
                       {"revision",s.inventory.revision}}},
         {"worldRevision",s.worldRevision}, {"availablePickups",s.available}
     };
+    if (!s.gameplay.empty()) doc["gameplay"] = json::parse(s.gameplay);
+    const float fraction = s.doorStep - std::floor(s.doorStep);
+    if (fraction) doc["door"]["fraction"] = fraction;
     doc["patrol"]=nullptr;
     if (s.patrol) {
         const auto& npc=*s.patrol;
@@ -52,6 +55,7 @@ RoomSave readSave(const std::filesystem::path& path, const RoomMap& map) {
     if (j.at("format") != "ltech.room.save" || (j.at("version") != 1 && j.at("version") != 2) || j.at("map") != "test-room")
         throw std::runtime_error("Unsupported save or map");
     RoomSave s;
+    if (j.contains("gameplay")) s.gameplay=j.at("gameplay").dump();
     if (j.at("version")==2) {
         const auto& obj=j.at("patrol");
         const auto it=std::find_if(map.objects.begin(),map.objects.end(),[](const Placement& p){return p.type=="PatrolNPC";});
@@ -75,7 +79,11 @@ RoomSave readSave(const std::filesystem::path& path, const RoomMap& map) {
     s.doorGuid = d.at("guid"); s.boxGuid = b.at("guid");
     if (s.doorGuid != map.first("Door").guid || s.boxGuid != map.first("DynamicBox").guid)
         throw std::runtime_error("Door or crate GUID does not match map");
-    s.doorStep = unsigned(integer(d.at("step"), doorTravelTicks));
+    s.doorStep = static_cast<float>(integer(d.at("step"), doorTravelTicks));
+    const auto fraction = d.value("fraction", 0.f);
+    if (!std::isfinite(fraction) || fraction < 0 || fraction >= 1 || s.doorStep + fraction > doorTravelTicks)
+        throw std::runtime_error("Invalid fractional door position in save");
+    s.doorStep += fraction;
     s.doorActivated = d.at("activated").get<bool>();
     if (!s.doorActivated && s.doorStep) throw std::runtime_error("Invalid closed door phase");
     s.eye = xyz(p.at("eye")); s.aim = xyz(p.at("aim")); s.playerVelocity = xyz(p.at("velocity"));

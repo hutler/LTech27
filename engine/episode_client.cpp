@@ -1,7 +1,9 @@
 #include "WickedEngine.h"
 #include "episode_art.h"
+#include "episode_view_rules.h"
 #include "episode_monster_check.h"
 #include "episode_step_check.h"
+#include "episode_pickup_check.h"
 #include "episode_footsteps.h"
 #include "episode_impacts.h"
 #include "episode_impact_check.h"
@@ -41,7 +43,8 @@ class Client final : public wi::Application {
     bool checkSteps = false, spraySeen = false;
     unsigned splashTick = 0;
     unsigned firstPeerTick = 0;
-    bool checkImpacts = false;
+    bool checkImpacts = false, checkPickup = false;
+    PickupWitness pickupWitness;
     bool libre = false;
     unsigned impactGPU = 0, lastImpact = 0, impactReady = 0;
     unsigned capturedMaterials = 0;
@@ -169,7 +172,7 @@ class Client final : public wi::Application {
         else showScene(f, dt);
     }
     void showScene(const Frame& f, float dt) {
-        if (loaded != f.level) {
+        if (loaded != f.level || generation != f.generation) {
             graphicsDevice->WaitForGPU();
             art.reset();
             scene = std::make_unique<wi::scene::Scene>();
@@ -180,6 +183,7 @@ class Client final : public wi::Application {
                 art->load(*scene, content, host->data(), shadows, strata, skeletal);
             } else {
                 remoteLevel = readLevel(content, f.level);
+                for (const auto& pickup : f.pickups) pickup.apply(remoteLevel);
                 libre = !remoteLevel.entities.front().get("ltech_source_map").empty();
                 art->load(*scene, content, remoteLevel, shadows, strata, skeletal);
                 // Only the BSP point-contents tree is needed between level changes.
@@ -261,20 +265,14 @@ class Client final : public wi::Application {
         art->peers(*scene, f.peers, f.tick);
         auto& self = f.combat.self;
         size_t slot = static_cast<size_t>(self.weapon);
-        const wchar_t* names[] = {L"Shotgun", L"Nailgun", L"Grenade launcher", L"Rocket launcher"};
-        auto text = L"HP " + std::to_wstring(self.hp) + L"     " + names[slot] + L"  " +
-                    std::to_wstring(self.ammo.at(slot)) + L"     Frags " + std::to_wstring(self.frags);
-        if (f.keys & 1)
-            text += L"     Silver key";
-        if (f.keys & 2)
-            text += L"     Gold key";
-        if (f.rune)
-            text += L"     Rune";
+        auto& viewRules = episode::viewRules();
+        std::wstring text;
+        wi::helper::StringConvert(viewRules.hud(self.hp, int(slot), self.ammo.at(slot), self.frags, f.keys, f.rune), text);
         stats.SetText(text);
         cross.params.posX = info.params.posX = canvas.GetLogicalWidth() * .5f;
         cross.params.posY = canvas.GetLogicalHeight() * .5f;
         info.params.posY = 55;
-        cross.SetHidden(paused || menuOpen() || !self.hp || f.finished);
+        cross.SetHidden(!viewRules.crosshair(self.hp, paused || menuOpen(), f.finished));
         hint.params.posY = canvas.GetLogicalHeight() - 12;
         std::wstring controls =
             paused ? L"P - resume"
@@ -290,7 +288,13 @@ class Client final : public wi::Application {
         if (!self.hp)
             msg = L"Respawn in " + std::to_wstring((self.respawnIn + 59) / 60);
         info.SetText(msg);
-        if (checkImpacts) {
+        if (checkPickup) {
+            const auto& pickup = testPickup(f, pickupWitness.key);
+            if (pickupWitness.observe(f, art->pickupRendered(*scene, pickup.index), evidence)) {
+                wantCapture = true;
+                buffer = graphicsDevice->GetBackBuffer(&swapChain);
+            }
+        } else if (checkImpacts) {
             const auto& fx = art->impactStats();
             const unsigned live = art->liveImpactMaterials(*scene);
             impactGPU |= live;
@@ -516,7 +520,11 @@ class Client final : public wi::Application {
         w.pitch = pitch;
         w.combat.fire = !blocked && (keys[VK_LBUTTON] || keys['F']);
         input.swimUp = keys[VK_SPACE] && !blocked;
-        if (checkImpacts && server && server->view()) {
+        if (checkPickup) {
+            input = {};
+            input.walk.forward = pickupWitness.before && !pickupWitness.after ? 1.f : 0.f;
+            yaw = pitch = 0;
+        } else if (checkImpacts && server && server->view()) {
             input = impactRangeInput(*server->view(),libre);
             yaw = input.walk.yaw;
             pitch = input.walk.pitch;
@@ -654,6 +662,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
             a->firstLevel = v.string();
         else if (flag == L"--content")
             a->content = fs::absolute(v);
+        else if (flag == L"--scripts")
+            script::setGameDirectory(v);
+        else if (flag == L"--race-pickup")
+            a->pickupWitness.key = v.u8string();
         else if (flag == L"--connect")
             a->endpoint = v.string();
         else if (flag == L"--ddgi" && (v == L"on" || v == L"off"))
@@ -671,7 +683,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         else if (flag == L"--lighting-view" && (v == L"start" || v == L"hall" || v == L"sky" || v == L"water" ||
                  v == L"underwater" || v == L"slime" || v == L"teleport"))
             a->lightingView = v.wstring();
-        else if (flag == L"--check" || flag == L"--check-lighting" || flag == L"--check-enemies" || flag == L"--check-steps" || flag == L"--check-impacts") {
+        else if (flag == L"--check" || flag == L"--check-lighting" || flag == L"--check-enemies" || flag == L"--check-steps" || flag == L"--check-impacts" || flag == L"--check-pickup") {
+            a->checkPickup = flag == L"--check-pickup";
             a->checkImpacts = flag == L"--check-impacts";
             a->checkSteps = flag == L"--check-steps";
             a->checkMonsters = flag == L"--check-enemies";
@@ -684,6 +697,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         }
     }
     LocalFree(argv);
+    if (a->checkPickup && (a->endpoint.empty() || a->pickupWitness.key.empty())) return 2;
     if (a->checkImpacts && a->endpoint.empty()) return 2;
     if ((a->checkMonsters || a->checkSteps) && (a->firstLevel != "e1m1" || !a->endpoint.empty())) return 2;
     if (a->lightingView != L"start" && (!a->checkLighting || a->firstLevel != "e1m1" || !a->endpoint.empty()))

@@ -29,6 +29,12 @@ struct WeaponImpact {
     Surface surface;
     arena::Vec point, normal;
 };
+struct PlacedPickup {
+    size_t index;
+    std::string key, classname, model;
+    arena::Vec origin;
+    void apply(Data& data) const;
+};
 struct Frame {
     std::string level, title, message;
     unsigned tick = 0, generation = 0, turn = 0;
@@ -40,6 +46,7 @@ struct Frame {
     arena::Frame combat;
     std::vector<arena::Vec> offsets;
     std::vector<bool> visible;
+    std::vector<PlacedPickup> pickups;
     std::map<int, arena::Vec> peers;
     std::vector<Footfall> footsteps;
     std::vector<WeaponImpact> impacts;
@@ -54,6 +61,8 @@ class Campaign {
     void step();
     Frame view(int id) const;
     const Data& data() const;
+    const Input& input(int player) const;
+    bool overlapsPickup(arena::Vec feet, size_t index) const;
     void relocate(int id,
                   arena::Vec feet); // host-side placement, used for transition and collision verification
   private:

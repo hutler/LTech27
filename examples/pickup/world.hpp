@@ -13,6 +13,7 @@ struct PickupItem {
     Position position;
     bool locked = false;
 
+    float distanceSquaredTo(Position playerPosition) const;
     std::optional<PickupStatus> refusalAt(Position playerPosition) const;
 };
 
@@ -21,7 +22,7 @@ public:
     Inventory() = default;
     explicit Inventory(InventoryView saved) : contents_(saved) {}
     static constexpr unsigned stackLimit = 3;
-    bool tryAdd(ItemKind kind);
+    bool tryAdd(ItemKind kind, unsigned amount = 1);
     const InventoryView& view() const { return contents_; }
 
 private:
@@ -38,9 +39,21 @@ struct TakeResult {
     std::optional<PickupEvent> event;
 };
 
+struct PickupDecision {
+    PickupStatus status;
+    unsigned amount;
+};
+
+class PickupRule {
+public:
+    virtual ~PickupRule() = default;
+    virtual PickupDecision pickupUse(bool locked, float distanceSq, float reach, bool focused, int space) const = 0;
+};
+
 class World {
 public:
-    explicit World(std::map<PlayerId, Player> players) : players_(std::move(players)) {}
+    explicit World(std::map<PlayerId, Player> players, const PickupRule* rule = nullptr)
+        : players_(std::move(players)), rule_(rule) {}
     EntityId spawn(PickupItem item);
     void addPlayer(PlayerId id, Position position) { players_.try_emplace(id, Player{position}); }
     void removePlayer(PlayerId id) { players_.erase(id); }
@@ -53,6 +66,7 @@ public:
 
 private:
     std::map<PlayerId, Player> players_;
+    const PickupRule* rule_;
     std::map<EntityId, PickupItem> items_;
     EntityId nextEntity_ = 1;
     Revision revision_ = 0;

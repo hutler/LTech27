@@ -5,6 +5,8 @@
 #include "check_arena_client.h"
 #include "lan.h"
 #include "check_lan.h"
+#include "check_gameplay_client.h"
+#include "check_stream_client.h"
 #include <shellapi.h>
 #include "client.hpp"
 #include <algorithm>
@@ -26,7 +28,15 @@ public:
     wi::RenderPath3D path;
     std::unique_ptr<room::RoomHost> host;
     std::string endpoint;
-    bool arenaMode=false;
+    fs::path roomScript;
+    fs::path streamFile;
+    std::unique_ptr<StreamView> streamView;
+    std::unique_ptr<StreamCheck> streamCheck;
+    bool arenaMode=false, gameplayMode=false;
+    GameplayView gameplayView;
+    std::unique_ptr<GameplayCheck> gameplayCheck;
+    std::string gameplayRequest;
+    std::string gameplayFocus;
     arena::Command combat{};
     ArenaView arenaView;
     std::unique_ptr<ArenaPlaythrough> arenaTest;
@@ -77,6 +87,7 @@ public:
     fs::path slot(bool checkpoint) const {
         fs::path folder = directory / "saves";
         if (verifyHz) folder /= "verify-" + std::to_string(verifyHz);
+        if (gameplayMode) folder /= "gameplay";
         return folder / (checkpoint ? "door-40.json" : "quick.json");
     }
 
@@ -140,7 +151,8 @@ public:
         const auto& map = bindings.map;
         std::optional<room::RoomSave> saved;
         if (!saveFile.empty()) saved = room::readSave(saveFile, map);
-        auto nextHost = std::make_unique<room::RoomHost>(map, saved ? &*saved : nullptr);
+        auto nextHost = std::make_unique<room::RoomHost>(map, saved ? &*saved : nullptr, roomScript,
+            gameplayMode ? directory/"maps/test-room.gameplay.json" : fs::path{});
         auto connection = nextHost->join();
         auto nextClient = std::make_unique<pickup::Client>(std::move(connection.initial));
         std::map<pickup::EntityId, wi::ecs::Entity> nextVisuals;
@@ -157,6 +169,8 @@ public:
         pickup = bindings.entities.at(map.first("PickupItem").guid);
         boxScale = crate.half;
         doorScale = gate.half;
+        gameplayView={}; gameplayRequest.clear(); gameplayFocus.clear();
+        if (gameplayMode) combat={};
         path.scene = scene.get();
         visualScene = std::move(scene);
         placements = std::move(bindings);
@@ -184,7 +198,9 @@ public:
         if (endpoint.empty()) loadRoom();
         else {
             alwaysactive=true;
-            network=std::make_unique<lan::Client>(endpoint,lanTest!=nullptr || arenaTest!=nullptr,arenaMode);
+            if (!streamFile.empty()) streamView=std::make_unique<StreamView>(streamFile);
+            network=std::make_unique<lan::Client>(endpoint,lanTest || arenaTest || streamCheck,arenaMode,gameplayMode,
+                streamView ? streamView->world.id() : std::string{});
             visualScene=std::make_unique<Scene>();
             room::readScene(*visualScene,sceneFile());
             placements=room::inspectScene(*visualScene);
@@ -215,13 +231,13 @@ public:
             if(arenaMode && !paused){
                 if(code>='1' && code<='4')combat.weapon=static_cast<arena::Weapon>(code-'1');
                 if(code==VK_SPACE)++combat.jump;
-                if(code==VK_LBUTTON || code=='F')++combat.press;
             }
+            if ((arenaMode || gameplayMode) && !paused && (code==VK_LBUTTON || code=='F')) ++combat.press;
             if (network) {
                 if (code==VK_F9) { network->reconnect(); shownTick=0; hud.stopPickup(); }
                 if (code=='E' && !paused && network->frame()) {
                     const auto& f=*network->frame();
-                    network->interact(f.doorFocused ? "door" : f.focus);
+                    network->interact(f.gameplay && !f.gameplay->focus.empty() ? f.gameplay->focus : f.doorFocused ? "door" : f.focus);
                 }
                 keys[code]=down;
                 return;
@@ -230,7 +246,8 @@ public:
             if (!arenaMode && code == VK_F8) fileAction = FileAction::LoadCheckpoint;
             if (!arenaMode && code == VK_F9) fileAction = FileAction::LoadQuick;
             if (code == 'E' && !paused && replica) {
-                if (doorFocused) doorRequested = true;
+                if (!gameplayFocus.empty()) gameplayRequest=gameplayFocus;
+                else if (doorFocused) doorRequested = true;
                 else if (auto request = replica->pressUse(focused)) requests.push_back(*request);
             }
         }
@@ -340,7 +357,7 @@ public:
         constexpr float turnStep = 1.8f / room::tickRate;
         yaw = std::remainder(yaw + turnStep * (keys[VK_RIGHT] - keys[VK_LEFT]), XM_2PI);
         pitch = std::clamp(pitch + turnStep * (keys[VK_UP] - keys[VK_DOWN]), -1.50f, 1.50f);
-        const unsigned priorStep = host->doorStep();
+        const auto priorStep = host->doorStep();
         room::WalkInput input{float(keys['W']-keys['S']), float(keys['D']-keys['A']), yaw, pitch, combatInput()};
         if (arenaTest) {
             const auto frame = localArenaTestFrame();
@@ -348,6 +365,7 @@ public:
         }
         host->step(input);
         ++ranTicks;
+        if (!gameplayRequest.empty()) host->useGameplay(1,std::exchange(gameplayRequest,{}));
         for (const auto& request : requests) use(request);
         requests.clear();
         if (std::exchange(doorRequested, false)) host->openDoor(peer);
@@ -407,7 +425,7 @@ public:
     }
 
     void updateNetwork(float dt) {
-        captureMouse(!lanTest && !arenaTest && !paused && GetForegroundWindow()==window && !IsIconic(window));
+        captureMouse(!lanTest && !arenaTest && !gameplayCheck && !streamCheck && !paused && GetForegroundWindow()==window && !IsIconic(window));
         if (lanTest && lanTest->waiting()) { wi::Application::Update(dt); return; }
         if (!paused) {
             const auto delta=wi::input::GetMouseState().delta_position;
@@ -417,6 +435,8 @@ public:
         room::WalkInput walk{paused ? 0.f : float(keys['W']-keys['S']),paused ? 0.f : float(keys['D']-keys['A']),yaw,pitch,combatInput()};
         if (lanTest) walk=lanTest->drive(*network,placements.map);
         if (arenaTest) walk=arenaTest->drive(network->frame());
+        if (gameplayCheck) walk=gameplayCheck->drive(*network);
+        if (streamCheck) walk=streamCheck->drive(network->frame());
         network->update(walk);
         const auto* f=network->frame();
         if (!f) {
@@ -454,17 +474,28 @@ public:
                 path.scene->objects.GetComponent(avatar)->SetRenderable(true);
             }
         }
+        if (streamView) streamView->update(*path.scene,f->submaps);
         path.camera->Eye=f->eye;
-        path.camera->At=(lanTest || arenaTest) ? f->aim : XMFLOAT3{std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
+        path.camera->At=(lanTest || arenaTest || gameplayCheck || streamCheck) ? f->aim : XMFLOAT3{std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
         path.camera->UpdateCamera();
         for (auto pos:network->takeSounds()) { ++networkEffects; hud.playPickup(pos,f->eye,path.camera->At); }
         hud.update(canvas,f->batteries,!f->focus.empty(),f->doorFocused,paused,L"LAN    E — использовать    F9 — переподключиться");
+        if (f->gameplay) {
+            gameplayView.update(*path.scene,directory,*f->gameplay,*path.camera,f->tick);
+            hud.gameplayStatus(*f->gameplay,paused);
+            if(gameplayCheck && (gameplayCheck->observe(*f,gameplayView,*path.scene,hud.inventoryText()) ||
+                (gameplayCheck->enemy && !gameplayCheck->enemy->capture.empty()))) {
+                verifyBackBuffer=graphicsDevice->GetBackBuffer(&swapChain);
+            }
+        }
         if(f->arena){arenaView.update(*path.scene,*f->arena,*path.camera,f->tick);hud.arenaStatus(*f->arena,paused);}
         wi::Application::Update(dt);
         if (lanTest && lanTest->presented(*f,path.scene->transforms.GetComponent(door)->GetPosition().x,
             path.scene->objects.GetComponent(placements.entities.at(placements.map.first("PickupItem").guid))->IsRenderable(),
             networkEffects,hud.inventoryText(),patrolModelMatches(f->patrol ? &*f->patrol : nullptr))) PostQuitMessage(0);
         if (arenaTest && f->arena) verifyArenaPresentation(*f);
+        if (streamCheck && streamCheck->observe(*f,*streamView,*path.scene,*path.camera))
+            verifyBackBuffer=graphicsDevice->GetBackBuffer(&swapChain);
     }
 
     void Update(float dt) override {
@@ -502,6 +533,10 @@ public:
         focused = pauseStep ? 0 : host->focus();
         doorFocused = !pauseStep && host->doorInReach();
         hud.update(canvas, replica->hudCount(pickup::ItemKind::Battery), focused != 0, doorFocused, pauseStep, status);
+        if (gameplayMode) {
+            auto f=host->gameplayFrame(1); gameplayFocus=f.focus;
+            gameplayView.update(*path.scene,directory,f,*path.camera,host->ticks()); hud.gameplayStatus(f,paused);
+        }
         if(arenaMode){auto frame=host->arenaFrame();arenaView.update(*path.scene,frame,*path.camera,host->ticks());hud.arenaStatus(frame,paused);}
         if (verifyHz && hud.plays()) samplePeak = std::max(samplePeak, hud.playedSamples());
         if (verifyHz && !samePickup && host->ticks() && visuals.count(host->pickups().front().id)) {
@@ -598,7 +633,26 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if (!argv) return 2;
     const std::wstring_view mode=argc>1 ? argv[1] : L"";
-    if (mode==L"--arena" && (argc==2 || (argc==4 && std::wstring_view(argv[2])==L"--connect"))) {
+    if (mode==L"--brush-room" && argc==4 && std::wstring_view(argv[2])==L"--connect") {
+        app->streamFile=script::binaryDirectory()/"maps/BrushRoom/BrushRoom.ltmap";
+        app->endpoint=fs::path(argv[3]).string();
+    } else if (mode==L"--world" && argc==5 && std::wstring_view(argv[3])==L"--connect") {
+        app->streamFile=fs::absolute(argv[2]); app->endpoint=fs::path(argv[4]).string();
+    } else if (mode==L"--verify-stream" && argc==5) {
+        app->streamFile=script::binaryDirectory()/"maps/BrushRoom/BrushRoom.ltmap";
+        app->endpoint=fs::path(argv[2]).string();
+        app->streamCheck=std::make_unique<StreamCheck>();
+        app->streamCheck->walker=std::wstring_view(argv[3])==L"walker";
+        app->streamCheck->directory=fs::absolute(argv[4]);
+    } else if(mode==L"--gameplay-room" && (argc==2 || (argc==4 && std::wstring_view(argv[2])==L"--connect"))) {
+        app->gameplayMode=true;
+        if(argc==4) app->endpoint=fs::path(argv[3]).string();
+    } else if((mode==L"--verify-gameplay-room" || mode==L"--verify-enemy-room") && argc==4) {
+        app->gameplayMode=true; app->endpoint=fs::path(argv[2]).string();
+        app->gameplayCheck=std::make_unique<GameplayCheck>();
+        if (mode==L"--verify-enemy-room") app->gameplayCheck->enemy.emplace();
+        app->gameplayCheck->directory=fs::absolute(argv[3]); fs::create_directories(app->gameplayCheck->directory);
+    } else if (mode==L"--arena" && (argc==2 || (argc==4 && std::wstring_view(argv[2])==L"--connect"))) {
         app->arenaMode=true;
         if(argc==4) app->endpoint=fs::path(argv[3]).string();
     } else if (mode == L"--verify-arena-solo" && argc == 3) {
@@ -609,6 +663,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         app->arenaMode=true;app->endpoint=fs::path(argv[2]).string();
         app->arenaTest=std::make_unique<ArenaPlaythrough>(fs::path(argv[3]).string(),fs::path(argv[4]));
     } else if (mode==L"--connect" && argc==3) app->endpoint=fs::path(argv[2]).string();
+    else if (mode==L"--room-script" && argc==3) app->roomScript = fs::absolute(argv[2]);
     else if (mode==L"--verify-lan" && argc==5) {
         app->endpoint=fs::path(argv[2]).string();
         app->lanTest=std::make_unique<LanPlaythrough>(fs::path(argv[3]).string(),fs::path(argv[4]));
@@ -635,7 +690,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     if (!window) return 1;
     app->SetWindow(window);
     SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app.get()));
-    ShowWindow(window, app->verifyHz || app->lanTest || app->arenaTest ? SW_SHOWNOACTIVATE : show);
+    ShowWindow(window, app->verifyHz || app->lanTest || app->arenaTest || app->gameplayCheck || app->streamCheck ? SW_SHOWNOACTIVATE : show);
     MSG message{};
     // Closing a verification window early leaves the run incomplete.
     int result = app->verifyHz ? 1 : 0;
@@ -647,12 +702,27 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
             try {
                 app->Run();
             } catch (const std::exception& e) {
+                if(app->gameplayCheck) std::ofstream(app->gameplayCheck->directory/"error.txt")<<e.what();
+                if(app->streamCheck) std::ofstream(app->streamCheck->directory/"error.txt")<<e.what();
                 wilog_error("Client: %s", e.what());
                 result = 1;
                 DestroyWindow(window);
                 continue;
             }
             if (app->verifyHz && app->host) app->captureEvidence();
+            if (app->streamCheck && app->verifyBackBuffer.IsValid()) {
+                app->streamCheck->complete=wi::helper::saveTextureToFile(app->verifyBackBuffer,(app->streamCheck->directory/"west.png").string());
+                app->verifyBackBuffer={};
+                DestroyWindow(window);
+            }
+            if(app->gameplayCheck && app->verifyBackBuffer.IsValid()) {
+                auto& check=*app->gameplayCheck;
+                const auto stage=check.enemy?std::exchange(check.enemy->capture,{}):std::string{};
+                const auto file=check.directory/(stage.empty()?"room.png":stage+".png");
+                const bool saved=wi::helper::saveTextureToFile(app->verifyBackBuffer,file.string());
+                if (stage.empty() || !saved) { check.completed=saved; result=saved?0:1; DestroyWindow(window); }
+                app->verifyBackBuffer={};
+            }
             if(app->arenaTest && !app->arenaTest->evidence && app->verifyBackBuffer.IsValid()){
                 auto file=app->arenaTest->directory()/(app->arenaTest->role()+".png");
                 app->arenaTest->evidence=wi::helper::saveTextureToFile(app->verifyBackBuffer,file.string());
@@ -666,5 +736,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         }
     }
     wi::jobsystem::ShutDown();
-    return app->arenaTest && !app->arenaTest->passed ? 1 : result;
+    return (app->arenaTest && !app->arenaTest->passed) || (app->gameplayCheck && !app->gameplayCheck->completed) ||
+        (app->streamCheck && !app->streamCheck->complete) ? 1 : result;
 }

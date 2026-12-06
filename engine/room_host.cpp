@@ -9,10 +9,11 @@ constexpr pickup::PlayerId localPlayer = 1;
 pickup::Position position(XMFLOAT3 p) { return {p.x, p.y, p.z}; }
 }
 
-RoomHost::RoomHost(const RoomMap& map, const RoomSave* saved)
-    : physics_(map), world_({{localPlayer, {position(map.first("SpawnPoint").position)}}}),
+RoomHost::RoomHost(const RoomMap& map, const RoomSave* saved, std::filesystem::path script, std::filesystem::path gameplayLayout)
+    : physics_(map), rules_(std::move(script)), world_({{localPlayer, {position(map.first("SpawnPoint").position)}}}, &rules_),
       server_(world_), doorGuid_(map.first("Door").guid), boxGuid_(map.first("DynamicBox").guid),
       spawn_(map.first("SpawnPoint")) {
+    if (!gameplayLayout.empty()) gameplay_.emplace(physics_,gameplayLayout,saved ? saved->gameplay : std::string{});
     addPlayer(localPlayer);
     if(std::any_of(map.objects.begin(),map.objects.end(),[](const Placement& p){return p.type=="EnemySpawn";}))
         arena_.emplace(physics_,map);
@@ -60,6 +61,7 @@ void RoomHost::addPlayer(pickup::PlayerId player) {
 }
 
 void RoomHost::suspendPlayer(pickup::PlayerId player) {
+    if (stream_) stream_->depart(player);
     if(arena_)arena_->detach(int(player));
     auto& w = walkers_.at(player);
     if (w.entity) physics_.removeWalker(w.entity);
@@ -71,6 +73,7 @@ void RoomHost::removePlayer(pickup::PlayerId player) {
     suspendPlayer(player);
     walkers_.erase(player);
     world_.removePlayer(player);
+    if (gameplay_) gameplay_->depart(int(player));
     if(arena_)arena_->forget(int(player));
 }
 
@@ -87,6 +90,9 @@ void RoomHost::stopInput(pickup::PlayerId player) {
 }
 
 void RoomHost::simulate() {
+    if (stream_) stream_->tick();
+    if (arena_) arena_->beginTick();
+    if (ticks() % 6 == 0) { rules_.poll(); if (gameplay_) gameplay_->poll(); }
     for (auto& [id, walker] : walkers_) {
         if (!walker.entity) continue;
         const auto input = walker.input;
@@ -100,17 +106,27 @@ void RoomHost::simulate() {
         if(arena_) {
             arena_->control(int(id),input.combat,walker.aim,wish,input.combat.jump && input.combat.jump!=walker.lastJump);
             walker.lastJump=input.combat.jump;
-        } else physics_.walk(walker.entity,wish);
+        } else physics_.walk(walker.entity,gameplay_ && !gameplay_->playerHealth(int(id)) ? XMFLOAT3{} : wish);
+    }
+    if (gameplay_) {
+        std::vector<gameplay::World::PlayerBody> players;
+        for (const auto& [id,w]:walkers_) if (w.entity) players.push_back({int(id),w.entity,w.eye});
+        gameplay_->steerEnemies(ticks()+1,players);
     }
     if (patrol_) patrol_->steer(physics_);
-    if (doorActivated_ && doorStep_ < doorTravelTicks) ++doorStep_;
+    doorStep_ = rules_.doorTick(doorActivated_, doorStep_, doorTravelTicks);
     physics_.step(doorStep_);
     if (patrol_) patrol_->sample(physics_);
     if(arena_) arena_->step();
     for (auto& [id, walker] : walkers_) {
         if (!walker.entity) continue;
         walker.eye = physics_.walkerEye(walker.entity);
+        if (stream_) stream_->player(id,physics_.characterFeet(walker.entity));
         world_.move(id, position(walker.eye));
+        const auto& combat=walker.input.combat;
+        if (gameplay_ && (combat.fire || combat.press!=walker.lastFirePress))
+            gameplay_->fire(int(id),ticks(),walker.eye,walker.aim);
+        walker.lastFirePress=combat.press;
     }
 }
 
@@ -156,7 +172,8 @@ bool RoomHost::doorInReach(pickup::PlayerId player) const {
 
 bool RoomHost::openDoor(pickup::ConnectionId peer) {
     const auto player = server_.playerFor(peer);
-    if (!player || !world_.inventory(*player).count(pickup::ItemKind::Battery) || !doorInReach(*player)) return false;
+    if (!player || !rules_.doorUse(doorActivated_, doorInReach(*player),
+                                  world_.inventory(*player).count(pickup::ItemKind::Battery))) return false;
     doorActivated_ = true;
     return true;
 }
@@ -165,6 +182,7 @@ RoomSave RoomHost::captureSave() {
     if (arena_) throw std::runtime_error("RoomSave supports the test room only");
     if (!ticks()) throw std::runtime_error("Room has not started yet");
     RoomSave s;
+    if (gameplay_) s.gameplay=gameplay_->save();
     s.doorGuid = doorGuid_; s.boxGuid = boxGuid_;
     s.tick = ticks(); s.doorStep = doorStep_; s.doorActivated = doorActivated_;
     s.eye = eye(); s.aim = aim(); s.playerVelocity = physics_.walkerVelocity(walkers_.at(localPlayer).entity);

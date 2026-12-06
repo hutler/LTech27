@@ -1,5 +1,7 @@
 #include "episode_net.h"
+#include "game_script.h"
 #include "episode_step_check.h"
+#include "episode_pickup_check.h"
 #include "episode_impact_check.h"
 #include "room_headless.h"
 #include "wiHelper.h"
@@ -7,6 +9,8 @@
 #include <chrono>
 #include <iostream>
 #include <thread>
+
+void verifyEpisodeScripts(const std::filesystem::path&, const std::filesystem::path&);
 
 namespace {
 using namespace episode;
@@ -37,7 +41,7 @@ void verify(const std::filesystem::path& content) {
         game.relocate(1,middle(demo,*gate));
         game.step();
         check(game.view(1).finished && game.view(2).finished, "LibreQuake exit failed");
-        std::cout << first.title << ": " << demo.entities.size() << " entities, " << first.combat.enemies.size()
+        std::cout << first.title << ": " << game.data().entities.size() << " entities, " << first.combat.enemies.size()
                   << " enemies, co-op spawns and shared exit verified\n";
         return;
     }
@@ -209,8 +213,9 @@ void verify(const std::filesystem::path& content) {
 int main(int argc, char** argv) {
     try {
         auto bin = std::filesystem::u8path(wi::helper::GetExecutablePath()).parent_path();
-        std::filesystem::path content = bin / "content", stop, portFile;
+        std::filesystem::path content = bin / "content", stop, portFile, scriptCheck;
         std::string map = "e1m1", listen = "127.0.0.1:27888";
+        episode::PickupRace race;
         bool verifyMode = false, verifySteps = false, impactRange = false;
         for (int i = 1; i < argc; ++i) {
             std::string arg = argv[i];
@@ -225,6 +230,12 @@ int main(int argc, char** argv) {
             std::string val = argv[i];
             if (arg == "--content")
                 content = val;
+            else if (arg == "--verify-scripts")
+                scriptCheck = std::filesystem::u8path(val);
+            else if (arg == "--scripts")
+                script::setGameDirectory(std::filesystem::u8path(val));
+            else if (arg == "--race-pickup") race.key = val;
+            else if (arg == "--race-dir") race.directory = std::filesystem::u8path(val);
             else if (arg == "--map")
                 map = val;
             else if (arg == "--listen")
@@ -240,7 +251,8 @@ int main(int argc, char** argv) {
         wi::physics::Initialize();
         wi::physics::SetFrameRate(room::tickRate);
         wi::physics::SetInterpolationEnabled(false);
-        if (verifySteps) {
+        if (!scriptCheck.empty()) verifyEpisodeScripts(content, scriptCheck);
+        else if (verifySteps) {
             episode::verifySupportLookup();
             episode::Campaign game(content,"e1m1");
             game.join(1);
@@ -252,6 +264,7 @@ int main(int argc, char** argv) {
         } else if (verifyMode)
             verify(content);
         else {
+            if (race.key.empty() != race.directory.empty()) return 2;
             if (impactRange && map != "e1m1") return 2;
             if (impactRange) episode::verifyImpactGeometry();
             episode::ImpactRange range;
@@ -266,6 +279,7 @@ int main(int argc, char** argv) {
             uint64_t t = 0;
             while (stop.empty() || !std::filesystem::exists(stop)) {
                 server.step();
+                if (!race.key.empty() && server.clients() == 2) race.update(campaign);
                 if (impactRange && server.clients() == 2) range.update(campaign);
                 ++t;
                 if (t % 60 == 0 && !room::headless(true))

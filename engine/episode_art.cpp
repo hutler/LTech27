@@ -40,6 +40,8 @@ struct Decoration {
     bool spin = false;
 };
 Decoration decoration(const Entity &e, bool metalKeys) {
+    const auto scripted = e.get("ltech_pickup_model");
+    if (!scripted.empty()) return {scripted};
     const auto kind = e.get("classname");
     const int flags = int(e.number("spawnflags"));
     if (kind == "item_health")
@@ -491,6 +493,11 @@ struct Art::Impl {
 Art::Art() = default;
 Art::~Art() = default;
 bool Art::supportsDDGI() const { return state_ && state_->probeLighting; }
+bool Art::pickupRendered(const wi::scene::Scene& scene, size_t index) const {
+    const auto id = state_->placements.at(index).item.id;
+    const auto* object = scene.objects.GetComponent(id);
+    return object && object->IsRenderable();
+}
 bool Art::hasStrata() const { return state_ && !state_->strata.assets.empty(); }
 void Art::setParallax(Scene& scene, bool enabled) {
     auto& strata = state_->strata;

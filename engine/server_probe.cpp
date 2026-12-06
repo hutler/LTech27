@@ -9,7 +9,9 @@
 
 using room::headless;
 
+void checkGameplayWorld(const room::RoomMap&, const std::filesystem::path&);
 void checkPickup(const room::RoomMap& map);
+void checkMovingDoorReload(const room::RoomMap& map, const std::filesystem::path& scratch);
 void checkArena(const room::RoomMap& map);
 void checkDoorSave(const room::RoomMap&, const std::filesystem::path&, bool load);
 
@@ -19,8 +21,10 @@ int main(int argc, char** argv) {
     const bool arena = argc > 1 && std::string(argv[1]) == "--verify-arena";
     const bool loadDoor = argc > 1 && std::string(argv[1]) == "--load-door";
     const bool door = loadDoor || (argc > 1 && std::string(argv[1]) == "--save-door");
-    if (door && argc < 3) return 2;
-    const int pathIndex = door ? 3 : (gameplay || arena) ? 2 : 1;
+    const bool reload = argc > 1 && std::string(argv[1]) == "--verify-script";
+    const bool core = argc > 1 && std::string(argv[1]) == "--verify-gameplay-core";
+    if ((door || reload || core) && argc < 3) return 2;
+    const int pathIndex = (door || reload || core) ? 3 : (gameplay || arena) ? 2 : 1;
     if (argc > pathIndex + 1) return 2;
     namespace fs = std::filesystem;
     room::RoomMap map;
@@ -35,9 +39,11 @@ int main(int argc, char** argv) {
     wi::physics::SetInterpolationEnabled(false);
 
     bool ok = true;
-    if (gameplay || door || arena) {
+    if (gameplay || door || arena || reload || core) {
         try {
-            if (door) checkDoorSave(map, fs::u8path(argv[2]), loadDoor);
+            if (core) checkGameplayWorld(map,fs::u8path(argv[2]));
+            else if (door) checkDoorSave(map, fs::u8path(argv[2]), loadDoor);
+            else if (reload) checkMovingDoorReload(map, fs::u8path(argv[2]));
             else if (arena) checkArena(map);
             else checkPickup(map);
         } catch (const std::exception& e) { std::fprintf(stderr, "%s\n", e.what()); ok = false; }

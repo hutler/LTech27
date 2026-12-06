@@ -28,6 +28,7 @@ class Art {
               bool useStrata = true, bool skeletal = true);
     bool supportsDDGI() const;
     bool hasStrata() const;
+    bool pickupRendered(const wi::scene::Scene& scene, size_t index) const;
     void setParallax(wi::scene::Scene& scene, bool enabled);
     void setLighting(float brightness, float range);
     const WeaponVisualStats& weaponStats() const;

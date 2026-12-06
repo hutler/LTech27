@@ -19,6 +19,7 @@ class ArenaHost final : private arena::Space {
     void detach(int player);
     void forget(int player);
     void control(int player, const arena::Command&, DirectX::XMFLOAT3 aim, DirectX::XMFLOAT3 wish, bool jump);
+    void beginTick() { world_.beginTick(); }
     void step() { world_.step(*this); }
     arena::Frame view(int player) const { return world_.view(player); }
     bool alive(int player) const { return world_.alive(player); }

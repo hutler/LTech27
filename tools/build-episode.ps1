@@ -36,7 +36,7 @@ $profile = if ($libre) { @('--librequake') } else { @() }
 Run (Join-Path $bin 'quake_cook.exe') (@($pakPath,$content)+$profile)
 Run 'node' (@((Join-Path $PSScriptRoot 'quake_assets/prepare-episode.mjs'),$pakPath,(Join-Path $bin 'Editor.exe'),$content)+$profile)
 Run (Join-Path $bin 'quake_server.exe') @('--verify','--content',$content)
-foreach ($file in 'quake_client.exe','quake_server.exe','dxcompiler.dll') {
+foreach ($file in 'quake_client.exe','quake_server.exe','dxcompiler.dll','libDaScriptDyn.dll','libDaScriptDyn_runtime.dll') {
     Copy-Item -LiteralPath (Join-Path $bin $file) -Destination (Join-Path $packagePath $file)
 }
 Run $cmake @('--install',$buildPath,'--config','Release','--component','EpisodeRuntime','--prefix',$packagePath)
@@ -47,7 +47,12 @@ Run $cmake @('-E','copy_directory_if_different',(Join-Path $bin 'shaders'),(Join
 if (Test-Path -LiteralPath (Join-Path $bin 'shadercache')) {
     Run $cmake @('-E','copy_directory_if_different',(Join-Path $bin 'shadercache'),(Join-Path $packagePath 'shadercache'))
 }
+Run $cmake @('-E','copy_directory_if_different',(Join-Path $bin 'daslib'),(Join-Path $stage 'daslib'))
+Run $cmake @('-E','copy_directory_if_different',(Join-Path $root 'game/librequake/scripts'),(Join-Path $stage 'scripts/librequake'))
+Run $cmake @('-E','copy_directory_if_different',(Join-Path $root 'game/gameplay'),(Join-Path $stage 'scripts/gameplay'))
+Run $cmake @('-E','copy_directory_if_different',(Join-Path $root 'game/librequake/gameplay'),(Join-Path $stage 'scripts/gameplay/classes'))
 $licenses = (New-Item -ItemType Directory -Force (Join-Path $stage 'licenses')).FullName
+Copy-Item -LiteralPath (Join-Path $bin 'licenses/daslang') -Destination (Join-Path $licenses 'daslang') -Recurse
 $license = Join-Path $root 'LICENSE'
 if (Test-Path -LiteralPath $license) {Copy-Item -LiteralPath $license -Destination (Join-Path $licenses 'LTech27.txt')}
 Copy-Item -LiteralPath (Join-Path $root 'THIRD-PARTY-NOTICES.md') -Destination $licenses
@@ -75,7 +80,7 @@ function CheckedChild([string]$path) {
     return $resolved
 }
 try {
-    foreach ($entry in 'content','licenses','PLAY.txt') {
+    foreach ($entry in 'content','licenses','scripts','daslib','PLAY.txt') {
         $dest = CheckedChild (Join-Path $packagePath $entry)
         if (Test-Path -LiteralPath $dest) {
             Move-Item -LiteralPath $dest -Destination (CheckedChild (Join-Path $stage "old-$entry"))

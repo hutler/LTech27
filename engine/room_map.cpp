@@ -43,8 +43,8 @@ void RoomMap::validate() const {
             p.type == "PatrolNPC" ? "character_capsule" : p.type == "PickupItem" ? "trigger_box" : "box";
         if (p.shape != shape) fail("invalid collision shape " + p.shape);
         if (p.type == "PickupItem" && p.definition != "battery.v1") fail("unknown pickup definition " + p.definition);
-        if (p.type=="EnemySpawn" && p.definition!="grunt" && p.definition!="ogre" && p.definition!="shambler")
-            fail("unknown enemy definition "+p.definition);
+        if (p.type=="EnemySpawn" && p.definition.empty())
+            fail("missing enemy definition");
         if (p.type == "Door" && (!std::isfinite(p.travel) || p.travel <= 0)) fail("invalid door travel");
         if (!std::isfinite(p.position.x) || !std::isfinite(p.position.y) || !std::isfinite(p.position.z))
             fail("non-finite position");
