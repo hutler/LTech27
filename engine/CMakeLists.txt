@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.26)
-project(LTechWicked VERSION 0.2.0 LANGUAGES C CXX)
+project(LTechWicked VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -101,9 +101,10 @@ add_custom_command(TARGET ltech_client POST_BUILD
         "${donor}/WickedEngine/shaders" "$<TARGET_FILE_DIR:ltech_client>/shaders"
     VERBATIM)
 enable_testing()
-option(LTECH_QT_EDITOR "Build the Qt Widgets editor host" OFF)
-if(LTECH_QT_EDITOR)
+option(LTECH_XN_EDITOR "Build the Windows XnWidgets world editor" OFF)
+if(LTECH_XN_EDITOR)
     add_subdirectory(editor)
+    include(editor/package.cmake)
 endif()
 add_test(NAME gameplay_room_two_clients COMMAND powershell -NoProfile -ExecutionPolicy Bypass
     -File "${CMAKE_CURRENT_SOURCE_DIR}/test_gameplay_room.ps1" -Bin "$<TARGET_FILE_DIR:ltech_client>" -Reports "${CMAKE_BINARY_DIR}/gameplay-runs")

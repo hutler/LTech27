@@ -1,33 +1,32 @@
 #pragma once
-#include "tool_api.h"
-#include <QMap>
-#include <QUndoStack>
+#include "document_edits.h"
+#include "edit_history.h"
 #include <functional>
 
 class EditorDocument final : public DocumentEdits {
 public:
-    Record record(const QString& id) const override;
-    EditId beginEdit(const QString& label) override;
-    bool write(EditId edit, const QString& id, const Record& value) override;
+    Record record(const std::string& id) const override;
+    EditId beginEdit(const std::string& label) override;
+    bool write(EditId edit, const std::string& id, const Record& value) override;
     void commit(EditId edit) override;
     void cancel(EditId edit) override;
-    std::function<void(const QStringList&)> changed;
-    const QUndoStack& history() const { return history_; }
+    std::function<void(const ObjectIds&)> changed;
+    const EditHistory& history() const { return history_; }
     const auto& records() const { return records_; }
     auto takeRecords() { return std::move(records_); }
-    QUndoStack& stack() { return history_; }
-    void initialize(QMap<QString,QJsonObject> records) { records_=std::move(records); }
+    EditHistory& stack() { return history_; }
+    void initialize(std::map<std::string,Json> records) { records_=std::move(records); }
     void undo();
     void redo();
 private:
     friend class WorldDocument;
     class Change;
-    using Values = QMap<QString, Record>;
+    using Values = std::map<std::string, Record>;
     void apply(const Values& values);
-    QMap<QString,QJsonObject> records_;
+    std::map<std::string,Json> records_;
     EditId active_ = 0, serial_ = 0;
-    QString label_;
+    std::string label_;
     Values before_;
-    QUndoStack history_;
+    EditHistory history_;
 };
 

@@ -4,7 +4,7 @@
 
 class SubmapScript {
 public:
-    explicit SubmapScript(const QString& path);
+    explicit SubmapScript(const std::string& path);
     bool tick(WorldDocument& world);
 private:
     script::Function<bool> update_{"world_tick"};

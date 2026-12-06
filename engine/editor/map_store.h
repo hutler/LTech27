@@ -1,23 +1,24 @@
 
 #pragma once
-#include <QMap>
-#include <QJsonObject>
-#include <QStringList>
-#include <vector>
+#include "document_edits.h"
+#include <filesystem>
 
 namespace mapfile {
-using Records = QMap<QString,QJsonObject>;
-struct Reference { QString id, name, file; };
-struct World { QString id, startup; std::vector<Reference> segments; QByteArray stamp; QString script; };
-struct Segment { QString id, name; Records records; QByteArray stamp; };
-struct Write { QString path; QByteArray expected, bytes; };
-QString guid();
-QString resolve(const QString& worldFile,const QString& relative);
-QByteArray digest(const QByteArray& bytes);
-World readWorld(const QString& path);
-Segment readSegment(const QString& path);
-QByteArray encodeWorld(const World& world);
-QByteArray encodeSegment(const QString& id,const QString& name,const Records& records);
+using Records = std::map<std::string,Json>;
+struct Reference { std::string id, name, file; };
+struct World { std::string id, startup; std::vector<Reference> segments; std::string stamp; std::string script; };
+struct Segment { std::string id, name; Records records; std::string stamp; };
+struct Write { std::string path; std::string expected, bytes; };
+std::string guid();
+std::string readBytes(const std::string& path);
+std::string trim(const std::string& text);
+bool samePath(const std::string& a, const std::string& b);
+std::string resolve(const std::string& worldFile,const std::string& relative);
+std::string digest(const std::string& bytes);
+World readWorld(const std::string& path);
+Segment readSegment(const std::string& path);
+std::string encodeWorld(const World& world);
+std::string encodeSegment(const std::string& id,const std::string& name,const Records& records);
 // Validate all file revisions under their locks before publishing. The manifest is written last.
 void publish(const std::vector<Write>& writes);
 }

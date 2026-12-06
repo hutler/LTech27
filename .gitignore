@@ -5,3 +5,6 @@
 *.gate.lock*
 *.user
 /log.txt
+.ruff_cache/
+__pycache__/
+*.pyc

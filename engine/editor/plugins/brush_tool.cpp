@@ -1,27 +1,28 @@
 #include "../box_record.h"
-#include <QLineF>
-#include <QUuid>
+#include "../tool_api.h"
 #include <algorithm>
 #include <cmath>
 
 namespace {
-std::optional<QVector3D> floorPoint(const ToolPointer& p) {
-    if (p.direction.y() >= -.001f) return {};
-    const float t = -p.origin.y() / p.direction.y();
+ToolVector operator+(ToolVector a,ToolVector b) { return {a[0]+b[0],a[1]+b[1],a[2]+b[2]}; }
+ToolVector operator-(ToolVector a,ToolVector b) { return {a[0]-b[0],a[1]-b[1],a[2]-b[2]}; }
+ToolVector operator*(float s,ToolVector a) { return {s*a[0],s*a[1],s*a[2]}; }
+float dot(ToolVector a,ToolVector b) { return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]; }
+float length(ToolVector a) { return std::sqrt(dot(a,a)); }
+std::optional<ToolVector> floorPoint(const ToolPointer& p) {
+    if (p.direction[1] >= -.001f) return {};
+    const float t = -p.origin[1] / p.direction[1];
     if (t <= 0 || t > 250.f) return {};
     return p.origin + t * p.direction;
 }
 float snap(float v, float step) { return std::round(v / step) * step; }
 }
 
-class BrushTool final : public QObject, public ViewportTool {
-    Q_OBJECT
-    Q_PLUGIN_METADATA(IID LTECH_VIEWPORT_TOOL_IID)
-    Q_INTERFACES(ViewportTool)
+class BrushTool final : public ViewportTool {
 public:
-    QString title() const override { return tr("Brush"); }
-    QString hint() const override {
-        return tr("Drag on the floor to draw a box. Drag a face to resize. Esc cancels.");
+    std::string title() const override { return "Brush"; }
+    std::string hint() const override {
+        return "Drag on the floor to draw a box. Drag a face to resize. Esc cancels.";
     }
     bool press(ToolContext& ctx, const ToolPointer& p) override {
         if (edit_) return false;
@@ -40,24 +41,24 @@ public:
             start_ = p.hitPosition;
             planeNormal_ = p.direction;
             planeNormal_[axis] = 0;
-            endOn_ = planeNormal_.lengthSquared() < .025f;
-            planeNormal_.normalize();
+            endOn_ = dot(planeNormal_,planeNormal_) < .025f;
+            if (!endOn_) planeNormal_ = (1.f/length(planeNormal_)) * planeNormal_;
             // The projected axis degenerates when looking straight at the face.
-            metersPerPixel_ = std::max(.004f, (p.origin-start_).length() * .002f);
+            metersPerPixel_ = std::max(.004f, length(p.origin-start_) * .002f);
             id_ = p.hitId;
         } else {
             auto floor = floorPoint(p);
-            if (!floor || (p.hit && (p.hitPosition-p.origin).length()+.04f < (*floor-p.origin).length())) return false;
+            if (!floor || (p.hit && length(p.hitPosition-p.origin)+.04f < length(*floor-p.origin))) return false;
             start_ = *floor;
-            id_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            id_ = ctx.newObjectId();
         }
-        if (!edit_.begin(ctx.document(),face_ < 0 ? tr("Create brush") : tr("Move brush face"))) return false;
+        if (!edit_.begin(ctx.document(),face_ < 0 ? "Create brush" : "Move brush face")) return false;
         if (face_ >= 0) ctx.select(id_, face_);
         return true;
     }
     void move(ToolContext& ctx, const ToolPointer& p) override {
         if (!edit_) return;
-        if (!moved_ && QLineF(startPixels_, p.pixels).length() < 4.) return;
+        if (!moved_ && std::hypot(startPixels_.x-p.pixels.x,startPixels_.y-p.pixels.y) < 4.) return;
         moved_ = true;
         BoxBounds box;
         if (face_ < 0) {
@@ -77,18 +78,18 @@ public:
             const bool high = face_%2 != 0;
             float delta;
             if (endOn_) {
-                delta = float(startPixels_.y()-p.pixels.y()) * metersPerPixel_ * (high ? 1.f : -1.f);
+                delta = float(startPixels_.y-p.pixels.y) * metersPerPixel_ * (high ? 1.f : -1.f);
             } else {
-                const float denom = QVector3D::dotProduct(p.direction,planeNormal_);
+                const float denom = dot(p.direction,planeNormal_);
                 if (std::abs(denom) < .001f) return;
-                const float t = QVector3D::dotProduct(start_-p.origin,planeNormal_) / denom;
+                const float t = dot(start_-p.origin,planeNormal_) / denom;
                 if (t <= 0 || t > 500.f) return;
                 delta = (p.origin + t*p.direction - start_)[axis];
             }
             if (high) box.high[axis] = std::max(box.low[axis]+grid_,snap(startBox_.high[axis]+delta,grid_));
             else box.low[axis] = std::min(box.high[axis]-grid_,snap(startBox_.low[axis]+delta,grid_));
         }
-        QJsonObject base = original_.value_or(QJsonObject{{"type","BoxBrush"},{"name",tr("Box Brush")}});
+        Json base = original_.value_or(Json{{"type","BoxBrush"},{"name","Box Brush"}});
         edit_.write(id_,withBounds(base,box));
         ctx.select(id_, face_);
     }
@@ -100,14 +101,18 @@ public:
     void cancel(ToolContext&) override { edit_.cancel(); }
 private:
     ScopedEdit edit_;
-    QString id_;
+    std::string id_;
     Record original_;
     BoxBounds startBox_;
-    QVector3D start_, planeNormal_;
-    QPointF startPixels_;
+    ToolVector start_, planeNormal_;
+    PixelPoint startPixels_;
     float grid_ = .5f, metersPerPixel_ = 0;
     int face_ = -1;
     bool endOn_ = false, moved_ = false;
 };
-#include "brush_tool.moc"
+extern "C" __declspec(dllexport) const ViewportToolApi* ltechGetViewportTool(std::uint32_t version) noexcept {
+    static const ViewportToolApi api{viewportToolVersion, []() -> ViewportTool* { return new BrushTool; },
+        [](ViewportTool* tool) noexcept { delete tool; }};
+    return version == api.version ? &api : nullptr;
+}
 

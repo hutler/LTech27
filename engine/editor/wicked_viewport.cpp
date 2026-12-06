@@ -88,6 +88,13 @@ public:
         presented = graphicsDevice->GetBackBuffer(&swapChain);
         wi::Application::Update(dt);
     }
+    void detach() {
+        if (graphicsDevice) graphicsDevice->WaitForGPU();
+        presented = {};
+        swapChain = {};
+        window = nullptr;
+        pickReady = false;
+    }
     void bind(HWND target) {
         RECT bounds{};
         GetClientRect(target, &bounds);
@@ -107,8 +114,8 @@ public:
 
 WickedViewport::WickedViewport(const std::filesystem::path& scene) : renderer_(std::make_unique<Renderer>(scene)) {
     const auto bin = scene.parent_path().parent_path();
-    wi::renderer::SetShaderSourcePath((bin/"shaders").generic_string() + "/");
-    wi::renderer::SetShaderPath((bin/"shadercache").generic_string() + "/");
+    wi::renderer::SetShaderSourcePath((bin/"shaders").generic_u8string() + "/");
+    wi::renderer::SetShaderPath((bin/"shadercache").generic_u8string() + "/");
 }
 WickedViewport::~WickedViewport() {
     wi::jobsystem::ShutDown();
@@ -122,6 +129,9 @@ bool WickedViewport::render(void* window) {
 }
 bool WickedViewport::capture(const std::string& path) {
     return renderer_->presented.IsValid() && wi::helper::saveTextureToFile(renderer_->presented, path);
+}
+void WickedViewport::detach() {
+    renderer_->detach();
 }
 float WickedViewport::yaw() const { return renderer_->yaw; }
 void WickedViewport::turn(float horizontal, float vertical) {

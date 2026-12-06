@@ -22,6 +22,7 @@ public:
     explicit WickedViewport(const std::filesystem::path& scene);
     ~WickedViewport();
     bool render(void* window);
+    void detach();
     bool capture(const std::string& path);
     ViewRay ray(float u, float v, bool hitTest) const;
     std::array<float,2> project(const std::array<float,3>& world) const;

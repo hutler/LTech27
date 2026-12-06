@@ -1,9 +1,9 @@
 #include "editor_document.h"
 
-class EditorDocument::Change final : public QUndoCommand {
+class EditorDocument::Change final : public EditCommand {
 public:
-    Change(EditorDocument& doc, const QString& label, Values before, Values after)
-        : QUndoCommand(label), doc_(doc), before_(std::move(before)), after_(std::move(after)) {}
+    Change(EditorDocument& doc, const std::string& label, Values before, Values after)
+        : EditCommand(label), doc_(doc), before_(std::move(before)), after_(std::move(after)) {}
     void undo() override { doc_.apply(before_); }
     void redo() override { doc_.apply(after_); }
 private:
@@ -11,47 +11,45 @@ private:
     Values before_, after_;
 };
 
-Record EditorDocument::record(const QString& id) const {
-    const auto it = records_.constFind(id);
-    return it == records_.cend() ? Record{} : Record{*it};
+Record EditorDocument::record(const std::string& id) const {
+    const auto it = records_.find(id);
+    return it == records_.cend() ? Record{} : Record{it->second};
 }
-EditId EditorDocument::beginEdit(const QString& label) {
-    if (active_ || label.isEmpty()) return 0;
-    // IDs and captions can come from QStringLiteral storage in a plugin DLL.
-    label_ = QString(label.constData(),label.size());
+EditId EditorDocument::beginEdit(const std::string& label) {
+    if (active_ || label.empty()) return 0;
+    label_ = label;
     active_ = ++serial_;
     return active_;
 }
 void EditorDocument::apply(const Values& values) {
-    QStringList ids;
+    ObjectIds ids;
     for (auto it = values.cbegin(); it != values.cend(); ++it) {
-        if (record(it.key()) == it.value()) continue;
-        if (it.value()) records_.insert(it.key(), *it.value());
-        else records_.remove(it.key());
-        ids.append(it.key());
+        if (record(it->first) == it->second) continue;
+        if (it->second) records_.insert_or_assign(it->first, *it->second);
+        else records_.erase(it->first);
+        ids.push_back(it->first);
     }
-    if (!ids.isEmpty() && changed) changed(ids);
+    if (!ids.empty() && changed) changed(ids);
 }
-bool EditorDocument::write(EditId edit, const QString& id, const Record& value) {
-    if (!edit || edit != active_ || id.isEmpty()) return false;
-    auto it = before_.constFind(id);
-    if (it == before_.cend()) it = before_.insert(QString(id.constData(),id.size()),record(id));
-    apply({{it.key(),value}});
+bool EditorDocument::write(EditId edit, const std::string& id, const Record& value) {
+    if (!edit || edit != active_ || id.empty() || (value && !value->is_object())) return false;
+    if (!before_.count(id)) before_.emplace(id,record(id));
+    apply({{id,value}});
     return true;
 }
 void EditorDocument::commit(EditId edit) {
     if (!edit || edit != active_) return;
     Values before, after;
     for (auto it = before_.cbegin(); it != before_.cend(); ++it) {
-        const auto current = record(it.key());
-        if (current != it.value()) {
-            before.insert(it.key(), it.value());
-            after.insert(it.key(), current);
+        const auto current = record(it->first);
+        if (current != it->second) {
+            before.emplace(it->first, it->second);
+            after.emplace(it->first, current);
         }
     }
     active_ = 0;
     before_.clear();
-    if (!before.isEmpty()) history_.push(new Change(*this, label_, std::move(before), std::move(after)));
+    if (!before.empty()) history_.push(std::make_unique<Change>(*this, label_, std::move(before), std::move(after)));
 }
 void EditorDocument::cancel(EditId edit) {
     if (!edit || edit != active_) return;
