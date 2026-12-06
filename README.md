@@ -1,35 +1,37 @@
 # LTech27
 
-![Маскот LTech27 за чертёжным столом с объёмной моделью игрового уровня](docs/media/ltech27-banner.jpg)
+**English** · [Русский](README.ru.md)
 
-LTech27 — игровой движок для Windows x64 на C++17 и daScript, вдохновлённый архитектурой LithTech. Игровые классы задают поведение предметов, оружия и врагов. Сервер ведёт симуляцию мира, а клиент принимает ввод, рисует сцену через Wicked Engine и воспроизводит звук. Одиночная игра использует тот же игровой хост, что и сетевая.
+![The LTech27 mascot at a drafting table with a scale model of a game level](docs/media/ltech27-banner.jpg)
 
-## Как устроен движок
+LTech27 is a C++17 and daScript game engine for Windows x64, inspired by the architecture of LithTech. Gameplay classes define how items, weapons, and enemies behave. The server simulates the world, while the client handles input, renders the scene through Wicked Engine, and plays audio. Single-player and multiplayer use the same gameplay host.
 
-| Подсистема | Что она делает |
+## Engine architecture
+
+| Subsystem | Responsibility |
 | --- | --- |
-| Игровой фреймворк | Карта размещает экземпляры по имени класса. Модули daScript описывают подбор, боезапас, урон и поведение врагов. Одни и те же классы можно использовать на разных картах. [Реестр классов](game/gameplay/common/catalog.das) · [Мир daScript](game/gameplay/world.das) |
-| Сервер и физика | Выделенный сервер работает без окна и GPU. В тестовой комнате он считает физику Jolt с частотой 60 Гц, проверяет действия игроков и отправляет снимки мира по UDP с частотой 20 Гц. [Игровой хост](engine/room_host.cpp) · [Физика](engine/room_physics.cpp) · [Сетевой сервер](engine/lan_server.cpp) |
-| Клиент | Преобразует клавиатуру и мышь в команды, по данным сервера обновляет объекты и HUD. В демо LibreQuake на стороне клиента также работают скрипты интерфейса и оружия в кадре. [Клиент комнаты](engine/client.cpp) · [Скрипты демо](engine/README.md#правка-демо-librequake-на-dascript) |
-| Мир и стриминг | Манифест карты ссылается на подкарты с постоянными GUID. По команде daScript сервер асинхронно читает сегмент, добавляет его коллизии и сообщает клиентам, какую ревизию геометрии показать. [Формат BrushRoom](engine/editor/examples/BrushRoom.ltmap) · [Стриминг в рантайме](engine/submap_stream.cpp) |
+| Gameplay framework | Maps place objects by class name. daScript modules define pickups, ammunition, damage, and enemy behavior. A class can be reused across maps. [Class registry](game/gameplay/common/catalog.das) · [daScript world](game/gameplay/world.das) |
+| Server and physics | The dedicated server runs headless without a GPU. In the test room it steps Jolt physics at 60 Hz, validates player actions, and sends world snapshots over UDP at 20 Hz. [Gameplay host](engine/room_host.cpp) · [Physics](engine/room_physics.cpp) · [Network server](engine/lan_server.cpp) |
+| Client | The client turns input into commands and updates objects and the HUD from server state. In the LibreQuake demo, client-side scripts also control the HUD and first-person weapon presentation. [Room client](engine/client.cpp) · [Demo scripting](engine/README.md#правка-демо-librequake-на-dascript) |
+| World streaming | A map manifest references submaps by persistent GUID. When a daScript trigger requests a submap, the server reads it asynchronously, adds its collision geometry, and tells clients which revision to display. [BrushRoom manifest](engine/editor/examples/BrushRoom.ltmap) · [Streaming implementation](engine/submap_stream.cpp) |
 
-В тестовой комнате два игрока могут одновременно нажать **E** на одном дробовике. Сервер выдаст оружие одному из них. Когда владелец выстрелит в огра, оба клиента увидят результат. В комнате с батареей и дверью можно изменить скорость двери в daScript прямо во время движения или восстановить из сохранения её положение, коллизию и инвентарь игрока. [Сценарий с дробовиком](engine/README.md#тестовая-комната-игрового-фреймворка) · [Скрипты предмета и двери](game/room/objects.das)
+In the gameplay test room, two players can press **E** on the same shotgun. The server awards it once. When its owner shoots the ogre, both clients see the result. A separate room demonstrates hot reload and saved state. You can change a moving door’s speed in daScript, or load a save and restore its position, collision, and the player’s inventory together. [Shotgun scenario](engine/README.md#тестовая-комната-игрового-фреймворка) · [Pickup and door scripts](game/room/objects.das)
 
-## Игры и примеры
+## Games and samples
 
-- **LibreQuake** — готовое игровое демо. Первый уровень *Baseless Base Banter* доступен в одиночном режиме и кооперативе. Распакуйте архив и запустите `quake_client.exe`. [Скачать демо для Windows x64](https://github.com/hutler/LTech27/releases/download/v0.1.0/LTech27-LibreQuake-Windows-x64.zip) · [Управление и запуск сервера](engine/README.md#демо-librequake)
-- **Foundry Arena** — кооперативная карта с волнами врагов и четырьмя видами оружия. Запускается из сборки движка командой `ltech_client.exe --arena`. [Правила и сетевой запуск](engine/README.md#foundry-arena)
-- **BrushRoom** — пример стриминга мира. Когда игрок входит в триггер, daScript подгружает West. Оба клиента видят новый выступ, а сервер учитывает его при движении. [Как запустить на двух клиентах](engine/README.md#brushroom-в-игровом-рантайме)
+- **LibreQuake** is a playable demo of *Baseless Base Banter* for single-player and co-op. Extract the archive and run `quake_client.exe`. [Windows x64 download](https://github.com/hutler/LTech27/releases/download/v0.1.0/LTech27-LibreQuake-Windows-x64.zip) · [Controls and server setup](engine/README.md#демо-librequake)
+- **Foundry Arena** is a co-op map with enemy waves and four weapons. Run `ltech_client.exe --arena` from an engine build. [Game rules and LAN setup](engine/README.md#foundry-arena)
+- **BrushRoom** demonstrates world streaming. Entering a trigger loads the West submap. Both clients see the new ledge, and the server gives it collision. [Two-client walkthrough](engine/README.md#brushroom-в-игровом-рантайме)
 
-## Редактор мира
+## World editor
 
-Редактор на XnWidgets собирает мир из тех же файлов карт, которые читает рантайм. Brush Tool работает отдельным C++-плагином. Потяните мышью по полу, чтобы создать бокс по сетке, затем потяните грань и посмотрите размеры в Inspector. В Hierarchy можно перенести несколько объектов между подкартами и отменить перенос одним Ctrl+Z. [Интерфейс плагинов](engine/editor/tool_api.h) · [Руководство по редактору](engine/README.md#редактор-мира-на-xnwidgets)
+The XnWidgets editor works with the same map files as the runtime. Its Brush Tool is a C++ plugin. Drag on the floor to create a box on the grid, then drag a face to resize it. The Inspector shows its dimensions. In the Hierarchy, you can move several objects between submaps and undo the whole move with **Ctrl+Z**. [Plugin interface](engine/editor/tool_api.h) · [Editor guide](engine/README.md#редактор-мира-на-xnwidgets)
 
-**[Скачать редактор с BrushRoom для Windows x64](https://github.com/hutler/LTech27/releases/download/v0.3.0/LTech27-Editor-BrushRoom-Windows-x64.zip)**. Распакуйте ZIP в папку с правом записи и запустите `ltech_xn_editor.exe`. Карта откроется автоматически. Для графики нужна видеокарта с DirectX 12. [Релиз v0.3.0 и контрольная сумма](https://github.com/hutler/LTech27/releases/tag/v0.3.0)
+**[Download the Windows x64 editor with BrushRoom](https://github.com/hutler/LTech27/releases/download/v0.3.0/LTech27-Editor-BrushRoom-Windows-x64.zip)**. Extract the entire ZIP into a writable folder and run `ltech_xn_editor.exe`. BrushRoom opens automatically. The editor requires Windows 10 or 11 and a DirectX 12 GPU. [Release notes and checksum](https://github.com/hutler/LTech27/releases/tag/v0.3.0)
 
-## Сборка из исходников
+## Build from source
 
-Понадобятся Visual Studio 2022 с инструментами C++ x64, Windows SDK и CMake 3.26 или новее. Git загружает Wicked Engine как подмодуль. При первой конфигурации CMake получает зависимости daScript и XnWidgets.
+Install Visual Studio 2022 with the x64 C++ tools, the Windows SDK, and CMake 3.26 or later. The clone command fetches Wicked Engine as a submodule. CMake downloads daScript and XnWidgets on first configuration.
 
 ```powershell
 git clone --recurse-submodules https://github.com/hutler/LTech27.git
@@ -39,8 +41,8 @@ cmake --build build/win64 --config Release --target ltech_client ltech_server lt
 .\build\win64\bin\Release\ltech_client.exe --gameplay-room
 ```
 
-[Сборка, управление и тесты](engine/README.md) · [Выделенный сервер и LAN](engine/README.md#выделенный-сервер-и-lan) · [Конвертеры ресурсов](tools/quake_assets/README.md)
+The detailed walkthroughs are in Russian. [Build, controls, and tests](engine/README.md) · [Dedicated server and LAN](engine/README.md#выделенный-сервер-и-lan) · [Asset converters](tools/quake_assets/README.md)
 
-## Лицензия
+## License
 
-Код LTech27 и собственные тестовые ресурсы проекта распространяются под MIT. Wicked Engine, XnWidgets, daScript и игровые материалы LibreQuake поставляются на условиях своих авторов. [Лицензия LTech27](LICENSE) · [Лицензии компонентов и титры](THIRD-PARTY-NOTICES.md)
+LTech27 code and original test assets use the MIT license. Wicked Engine, XnWidgets, daScript, and LibreQuake assets retain their respective licenses and credits. [LTech27 license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
