@@ -1,0 +1,22 @@
+set(editor "${CMAKE_CURRENT_SOURCE_DIR}/../../WickedEngine/Editor")
+set(WICKED_EDITOR OFF)
+set(WICKED_TESTS OFF)
+set(WICKED_IMGUI_EXAMPLE OFF)
+set(WICKED_WINDOWS_TEMPLATE OFF)
+add_subdirectory("../../WickedEngine" wicked EXCLUDE_FROM_ALL)
+
+# The upstream editor opens modal dialogs on parse errors. In a conversion worker
+# those errors must return to the importing Studio command.
+foreach(format IN ITEMS OBJ GLTF FBX PLY)
+    set(input "${editor}/ModelImporter_${format}.cpp")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${input}")
+    file(READ "${input}" importer)
+    string(REPLACE "wi::helper::messageBox(" "studioImportError(" importer "${importer}")
+    set(output "${CMAKE_CURRENT_BINARY_DIR}/ModelImporter_${format}.cpp")
+    file(CONFIGURE OUTPUT "${output}" CONTENT "#include \"import_error.h\"\n${importer}" @ONLY)
+    list(APPEND importers "${output}")
+endforeach()
+add_executable(studio_wicked_import worker.cpp worker.manifest ${importers} "${editor}/miniply.cpp")
+target_include_directories(studio_wicked_import PRIVATE "${editor}" "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(studio_wicked_import PRIVATE WickedEngine)
+set_target_properties(studio_wicked_import PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${STUDIO_RELEASE_DIR}/tools")

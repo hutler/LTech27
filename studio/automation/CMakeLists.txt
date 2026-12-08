@@ -1,0 +1,15 @@
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/daslang_sdk.cmake")
+set(tools_dir "${CMAKE_BINARY_DIR}/$<CONFIG>/tools")
+ltech_deploy_das(studio_das_runtime "${tools_dir}")
+add_executable(studio_automation main.cpp mcp.cpp "../../engine/game_script.cpp")
+target_include_directories(studio_automation PRIVATE ".." "../../engine")
+target_link_libraries(studio_automation PRIVATE studio_document ltech_das)
+set_target_properties(studio_automation PROPERTIES OUTPUT_NAME ltech_studio_tools RUNTIME_OUTPUT_DIRECTORY "${tools_dir}")
+add_dependencies(studio_automation studio_das_runtime)
+add_custom_command(TARGET studio_automation POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    "${CMAKE_CURRENT_SOURCE_DIR}/prefab_references.das" "${tools_dir}/prefab_references.das" VERBATIM)
+if(BUILD_TESTING)
+    add_test(NAME studio_automation_transports COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File
+        "${CMAKE_CURRENT_SOURCE_DIR}/test_transports.ps1" "$<TARGET_FILE:studio_automation>")
+    set_tests_properties(studio_automation_transports PROPERTIES LABELS headless TIMEOUT 40)
+endif()

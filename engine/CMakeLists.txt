@@ -75,7 +75,7 @@ endfunction()
 package_maps(room_client_maps test-room.wiscene arena.wiscene)
 package_maps(room_server_maps test-room.server.json arena.server.json)
 add_custom_target(brush_room_assets
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different "${CMAKE_CURRENT_SOURCE_DIR}/editor/examples"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different "${CMAKE_CURRENT_SOURCE_DIR}/maps/BrushRoom"
         "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/maps/BrushRoom" VERBATIM)
 add_dependencies(ltech_client brush_room_assets)
 add_dependencies(ltech_server brush_room_assets)
@@ -101,11 +101,6 @@ add_custom_command(TARGET ltech_client POST_BUILD
         "${donor}/WickedEngine/shaders" "$<TARGET_FILE_DIR:ltech_client>/shaders"
     VERBATIM)
 enable_testing()
-option(LTECH_XN_EDITOR "Build the Windows XnWidgets world editor" OFF)
-if(LTECH_XN_EDITOR)
-    add_subdirectory(editor)
-    include(editor/package.cmake)
-endif()
 add_test(NAME gameplay_room_two_clients COMMAND powershell -NoProfile -ExecutionPolicy Bypass
     -File "${CMAKE_CURRENT_SOURCE_DIR}/test_gameplay_room.ps1" -Bin "$<TARGET_FILE_DIR:ltech_client>" -Reports "${CMAKE_BINARY_DIR}/gameplay-runs")
 add_test(NAME gameplay_enemy_two_clients COMMAND powershell -NoProfile -ExecutionPolicy Bypass
@@ -117,7 +112,7 @@ set_tests_properties(brush_room_stream_two_clients PROPERTIES LABELS gpu RESOURC
 add_executable(ltech_stream_io_tests check_stream_io.cpp)
 target_include_directories(ltech_stream_io_tests PRIVATE "${donor}/Editor")
 target_link_libraries(ltech_stream_io_tests PRIVATE room_host)
-add_test(NAME brush_room_stream_async COMMAND ltech_stream_io_tests "${CMAKE_CURRENT_SOURCE_DIR}/editor/examples/BrushRoom.ltmap")
+add_test(NAME brush_room_stream_async COMMAND ltech_stream_io_tests "${CMAKE_CURRENT_SOURCE_DIR}/maps/BrushRoom/BrushRoom.ltmap")
 set_tests_properties(brush_room_stream_async PROPERTIES TIMEOUT 20)
 add_library(episode_data STATIC episode_data.cpp)
 target_link_libraries(episode_data PUBLIC arena_rules)

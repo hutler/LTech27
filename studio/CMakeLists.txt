@@ -1,0 +1,136 @@
+cmake_minimum_required(VERSION 3.26)
+project(LTechStudio LANGUAGES C CXX)
+if(NOT WIN32)
+    message(FATAL_ERROR "LTech Studio currently targets Windows.")
+endif()
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+
+include(CTest)
+function(add_widgets)
+    include(FetchContent)
+    set(BUILD_TESTING OFF)
+    set(XN_BUILD_EXAMPLES OFF)
+    set(XN_BUILD_SKINS OFF)
+    FetchContent_Declare(xnwidgets
+        GIT_REPOSITORY https://github.com/hutler/XnWidgets.git
+        GIT_TAG 90f7920809058458538dcd7ca06468a6f3a13714) # v0.31.0
+    FetchContent_MakeAvailable(xnwidgets)
+endfunction()
+add_widgets()
+include(workspace_band.cmake)
+
+add_library(studio_document document.cpp asset_references.cpp)
+target_include_directories(studio_document PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine/Editor")
+target_link_libraries(studio_document PRIVATE ole32)
+add_subdirectory(automation)
+add_library(studio_plugin_sdk INTERFACE)
+target_include_directories(studio_plugin_sdk INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(studio_plugin_sdk INTERFACE studio_document xn_ui)
+add_library(studio_icons STATIC toolbar_icons.cpp)
+target_link_libraries(studio_icons PUBLIC xn_surface)
+add_library(studio_host registry.cpp modules.cpp toolbar.cpp editor_menus.cpp)
+target_link_libraries(studio_host PUBLIC studio_plugin_sdk PRIVATE xn_workspace studio_icons)
+target_include_directories(studio_host PUBLIC "${xn_root}/src")
+add_executable(ltech_studio WIN32 shell.cpp)
+add_dependencies(ltech_studio studio_automation)
+target_link_libraries(ltech_studio PRIVATE studio_host xn_workspace comdlg32 shell32 ole32)
+foreach(module IN ITEMS project content level)
+    add_library(studio_${module}_plugin MODULE plugins/${module}.cpp)
+    target_link_libraries(studio_${module}_plugin PRIVATE studio_plugin_sdk studio_icons)
+    set_target_properties(studio_${module}_plugin PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/plugins"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/plugins")
+    add_dependencies(ltech_studio studio_${module}_plugin)
+endforeach()
+enable_language(RC)
+set(STUDIO_RELEASE_DIR "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
+add_subdirectory(importers)
+add_library(studio_view_geometry STATIC plugins/ortho_view.cpp)
+target_link_libraries(studio_view_geometry PUBLIC studio_plugin_sdk)
+target_link_libraries(studio_level_plugin PRIVATE studio_view_geometry)
+add_library(studio_viewport STATIC plugins/wicked_viewports.cpp)
+target_include_directories(studio_viewport PRIVATE "${xn_root}/src")
+target_link_libraries(studio_viewport PUBLIC studio_plugin_sdk PRIVATE studio_view_geometry xn_gizmo WickedEngine comctl32)
+target_link_libraries(ltech_studio PRIVATE studio_viewport)
+add_custom_command(TARGET ltech_studio POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine/WickedEngine/dxcompiler.dll" "$<TARGET_FILE_DIR:ltech_studio>"
+    VERBATIM)
+add_custom_target(studio_shaders
+    COMMAND "${CMAKE_COMMAND}" "-Ddonor=${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine/WickedEngine/shaders"
+        "-Doutput=${STUDIO_RELEASE_DIR}/shaders" -P "${CMAKE_CURRENT_SOURCE_DIR}/stage_shaders.cmake" VERBATIM)
+add_dependencies(ltech_studio studio_shaders)
+add_dependencies(ltech_studio studio_wicked_import)
+foreach(kind IN ITEMS model texture sound)
+    set(target studio_import_${kind})
+    add_library(${target} MODULE importers/plugin.cpp)
+    string(TOUPPER "${kind}" define)
+    target_compile_definitions(${target} PRIVATE STUDIO_IMPORT_${define})
+    target_link_libraries(${target} PRIVATE studio_plugin_sdk)
+    set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${STUDIO_RELEASE_DIR}/plugins"
+        LIBRARY_OUTPUT_DIRECTORY "${STUDIO_RELEASE_DIR}/plugins")
+    add_dependencies(ltech_studio ${target})
+endforeach()
+target_sources(studio_content_plugin PRIVATE plugins/scene_import.cpp plugins/content_browser.cpp plugins/asset_tiles.cpp plugins/content_drag.cpp plugins/content_files.cpp plugins/browser_actions.cpp plugins/templates.rc)
+target_include_directories(studio_content_plugin PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+target_include_directories(studio_content_plugin PRIVATE "${xn_root}/src" "../WickedEngine/WickedEngine/Utility")
+target_link_libraries(studio_content_plugin PRIVATE comctl32 shell32 ole32)
+add_custom_command(TARGET ltech_studio POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${xn_root}/LICENSE" "$<TARGET_FILE_DIR:ltech_studio>/XnWidgets-LICENSE.txt"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine/LICENSE.txt" "$<TARGET_FILE_DIR:ltech_studio>/WickedEngine-LICENSE.txt"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine/third_party_software.txt" "$<TARGET_FILE_DIR:ltech_studio>/WickedEngine-third-party.txt"
+    VERBATIM)
+if(BUILD_TESTING)
+    add_executable(studio_document_tests document_tests.cpp)
+    target_link_libraries(studio_document_tests PRIVATE studio_document)
+    add_test(NAME studio_documents COMMAND studio_document_tests)
+    add_test(NAME studio_shell_registration COMMAND ltech_studio --check-shell)
+    add_executable(studio_layout_tests layout_tests.cpp)
+    target_link_libraries(studio_layout_tests PRIVATE xn_dock)
+    add_test(NAME studio_layout COMMAND studio_layout_tests)
+    add_executable(studio_surface_hit_tests surface_hit_test.cpp)
+    target_include_directories(studio_surface_hit_tests PRIVATE "${xn_root}/src")
+    target_link_libraries(studio_surface_hit_tests PRIVATE studio_host xn_workspace)
+    add_test(NAME studio_native_viewport_drop_target COMMAND studio_surface_hit_tests)
+    set_tests_properties(studio_native_viewport_drop_target PROPERTIES LABELS headless TIMEOUT 20)
+    add_executable(studio_plugin_tests plugin_tests.cpp project_tab_test.cpp)
+    target_link_libraries(studio_plugin_tests PRIVATE studio_host studio_viewport xn_dock)
+    add_dependencies(studio_plugin_tests ltech_studio)
+    add_test(NAME studio_toolbar_modes COMMAND studio_plugin_tests "$<TARGET_FILE_DIR:ltech_studio>/plugins")
+    add_test(NAME studio_viewport_headers COMMAND studio_plugin_tests --viewport-headers "$<TARGET_FILE_DIR:ltech_studio>/plugins")
+    set_tests_properties(studio_viewport_headers PROPERTIES LABELS headless TIMEOUT 30)
+    add_test(NAME studio_level_viewports COMMAND studio_plugin_tests --views "$<TARGET_FILE_DIR:ltech_studio>/plugins"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine/Content/models/cube.wiscene")
+    set_tests_properties(studio_level_viewports PROPERTIES LABELS headless TIMEOUT 180)
+    add_test(NAME studio_viewport_render_modes COMMAND studio_plugin_tests --render-modes "$<TARGET_FILE_DIR:ltech_studio>/plugins"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine/Content/models/DamagedHelmet.glb" "${CMAKE_CURRENT_BINARY_DIR}/render-mode-captures")
+    set_tests_properties(studio_viewport_render_modes PROPERTIES LABELS headless TIMEOUT 180)
+    set_tests_properties(studio_level_viewports studio_viewport_render_modes PROPERTIES RESOURCE_LOCK studio_gpu)
+    add_test(NAME studio_plugin_conflicts COMMAND studio_plugin_tests --conflicts)
+    add_test(NAME studio_project_tab_restore COMMAND studio_plugin_tests --project-tab "$<TARGET_FILE_DIR:ltech_studio>/plugins")
+    add_test(NAME studio_wicked_import_reopen COMMAND studio_plugin_tests --import "$<TARGET_FILE_DIR:ltech_studio>/plugins"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine/Content/models/cube.wiscene")
+    add_test(NAME studio_file_edit_menus COMMAND studio_plugin_tests --menus "$<TARGET_FILE_DIR:ltech_studio>/plugins")
+    add_test(NAME studio_prefab_viewport_roundtrip COMMAND studio_plugin_tests --prefab-drop "$<TARGET_FILE_DIR:ltech_studio>/plugins"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine/Content")
+    add_test(NAME studio_content_batch_prefab_links COMMAND studio_plugin_tests --browser-batch "$<TARGET_FILE_DIR:ltech_studio>/plugins")
+    add_test(NAME studio_content_context_destinations COMMAND studio_plugin_tests --browser-context "$<TARGET_FILE_DIR:ltech_studio>/plugins")
+    set_tests_properties(studio_content_batch_prefab_links studio_content_context_destinations PROPERTIES LABELS headless TIMEOUT 45)
+    add_test(NAME studio_wicked_asset_importers COMMAND studio_plugin_tests --importers "$<TARGET_FILE_DIR:ltech_studio>/plugins"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine/Content")
+    set_tests_properties(studio_prefab_viewport_roundtrip studio_wicked_asset_importers PROPERTIES LABELS headless TIMEOUT 90)
+    add_test(NAME studio_content_file_tools COMMAND studio_plugin_tests --manage "$<TARGET_FILE_DIR:ltech_studio>/plugins" "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+    add_test(NAME studio_scene_reimport COMMAND studio_plugin_tests --reimport "$<TARGET_FILE_DIR:ltech_studio>/plugins"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine/Content/models")
+    add_test(NAME studio_content_asset_tiles COMMAND studio_plugin_tests --assets "$<TARGET_FILE_DIR:ltech_studio>/plugins"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../WickedEngine/Content/models/cube.wiscene")
+    add_test(NAME studio_plugin_discovery COMMAND "${CMAKE_COMMAND}"
+        "-DSTUDIO=$<TARGET_FILE:ltech_studio>" "-DPROJECT_PLUGIN=$<TARGET_FILE:studio_project_plugin>"
+        "-DLEVEL_PLUGIN=$<TARGET_FILE:studio_level_plugin>" -P "${CMAKE_CURRENT_SOURCE_DIR}/plugin_discovery_test.cmake")
+    set_tests_properties(studio_documents studio_shell_registration studio_layout studio_toolbar_modes studio_plugin_conflicts studio_plugin_discovery studio_project_tab_restore studio_wicked_import_reopen studio_file_edit_menus studio_content_asset_tiles studio_content_file_tools studio_scene_reimport
+        PROPERTIES LABELS headless TIMEOUT 20)
+endif()

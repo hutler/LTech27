@@ -1,0 +1,5 @@
+#include <windows.h>
+101 RCDATA "Empty.wiscene"
+102 RCDATA "Prefab.wiscene"
+103 RCDATA "Gameplay.das"
+104 RCDATA "Behaviour.lua"

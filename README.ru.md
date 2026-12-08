@@ -13,7 +13,7 @@ LTech27 — игровой движок для Windows x64 на C++17 и daScrip
 | Игровой фреймворк | Карта размещает экземпляры по имени класса. Модули daScript описывают подбор, боезапас, урон и поведение врагов. Одни и те же классы можно использовать на разных картах. [Реестр классов](game/gameplay/common/catalog.das) · [Мир daScript](game/gameplay/world.das) |
 | Сервер и физика | Выделенный сервер работает без окна и GPU. В тестовой комнате он считает физику Jolt с частотой 60 Гц, проверяет действия игроков и отправляет снимки мира по UDP с частотой 20 Гц. [Игровой хост](engine/room_host.cpp) · [Физика](engine/room_physics.cpp) · [Сетевой сервер](engine/lan_server.cpp) |
 | Клиент | Преобразует клавиатуру и мышь в команды, по данным сервера обновляет объекты и HUD. В демо LibreQuake на стороне клиента также работают скрипты интерфейса и оружия в кадре. [Клиент комнаты](engine/client.cpp) · [Скрипты демо](engine/README.md#правка-демо-librequake-на-dascript) |
-| Мир и стриминг | Манифест карты ссылается на подкарты с постоянными GUID. По команде daScript сервер асинхронно читает сегмент, добавляет его коллизии и сообщает клиентам, какую ревизию геометрии показать. [Формат BrushRoom](engine/editor/examples/BrushRoom.ltmap) · [Стриминг в рантайме](engine/submap_stream.cpp) |
+| Мир и стриминг | Манифест карты ссылается на подкарты с постоянными GUID. По команде daScript сервер асинхронно читает сегмент, добавляет его коллизии и сообщает клиентам, какую ревизию геометрии показать. [Формат BrushRoom](engine/maps/BrushRoom/BrushRoom.ltmap) · [Стриминг в рантайме](engine/submap_stream.cpp) |
 
 В тестовой комнате два игрока могут одновременно нажать **E** на одном дробовике. Сервер выдаст оружие одному из них. Когда владелец выстрелит в огра, оба клиента увидят результат. В комнате с батареей и дверью можно изменить скорость двери в daScript прямо во время движения или восстановить из сохранения её положение, коллизию и инвентарь игрока. [Сценарий с дробовиком](engine/README.md#тестовая-комната-игрового-фреймворка) · [Скрипты предмета и двери](game/room/objects.das)
 
@@ -23,21 +23,19 @@ LTech27 — игровой движок для Windows x64 на C++17 и daScrip
 - **Foundry Arena** — кооперативная карта с волнами врагов и четырьмя видами оружия. Запускается из сборки движка командой `ltech_client.exe --arena`. [Правила и сетевой запуск](engine/README.md#foundry-arena)
 - **BrushRoom** — пример стриминга мира. Когда игрок входит в триггер, daScript подгружает West. Оба клиента видят новый выступ, а сервер учитывает его при движении. [Как запустить на двух клиентах](engine/README.md#brushroom-в-игровом-рантайме)
 
-## Редактор мира
+## Создание уровней
 
-Редактор на XnWidgets собирает мир из тех же файлов карт, которые читает рантайм. Brush Tool работает отдельным C++-плагином. Потяните мышью по полу, чтобы создать бокс по сетке, затем потяните грань и посмотрите размеры в Inspector. В Hierarchy можно перенести несколько объектов между подкартами и отменить перенос одним Ctrl+Z. [Интерфейс плагинов](engine/editor/tool_api.h) · [Руководство по редактору](engine/README.md#редактор-мира-на-xnwidgets)
-
-**[Скачать редактор с BrushRoom для Windows x64](https://github.com/hutler/LTech27/releases/download/v0.3.0/LTech27-Editor-BrushRoom-Windows-x64.zip)**. Распакуйте ZIP в папку с правом записи и запустите `ltech_xn_editor.exe`. Карта откроется автоматически. Для графики нужна видеокарта с DirectX 12. [Релиз v0.3.0 и контрольная сумма](https://github.com/hutler/LTech27/releases/tag/v0.3.0)
+LTech27 Studio — отдельная Windows-оболочка на XnWidgets. Плагины добавляют докуемые панели, команды и режимы в общий тулбар. Штатные плагины создают проекты и карты, импортируют сцены Wicked Engine в Content Browser и показывают объекты сцены и подуровни. [Сборка Studio и API плагинов](studio/README.md) · [Архивный редактор BrushRoom](https://github.com/hutler/LTech27/releases/tag/v0.3.0)
 
 ## Сборка из исходников
 
-Понадобятся Visual Studio 2022 с инструментами C++ x64, Windows SDK и CMake 3.26 или новее. Git загружает Wicked Engine как подмодуль. При первой конфигурации CMake получает зависимости daScript и XnWidgets.
+Понадобятся Visual Studio 2022 с инструментами C++ x64, Windows SDK и CMake 3.26 или новее. Git загружает Wicked Engine как подмодуль. При первой конфигурации CMake загружает daScript.
 
 ```powershell
 git clone --recurse-submodules https://github.com/hutler/LTech27.git
 cd LTech27
-cmake -S engine -B build/win64 -G "Visual Studio 17 2022" -A x64 -DLTECH_XN_EDITOR=ON
-cmake --build build/win64 --config Release --target ltech_client ltech_server ltech_xn_editor
+cmake -S engine -B build/win64 -G "Visual Studio 17 2022" -A x64
+cmake --build build/win64 --config Release --target ltech_client ltech_server
 .\build\win64\bin\Release\ltech_client.exe --gameplay-room
 ```
 
