@@ -1,5 +1,7 @@
 * text=auto
 *.json text eol=lf
+studio/assets/*.das text eol=lf
+studio/assets/*.lua text eol=lf
 *.wiscene binary
 *.wav binary
 *.glb binary
